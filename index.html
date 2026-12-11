@@ -1,0 +1,808 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>新店機廠 101~104軌 車下巡檢即時調度監控看板</title>
+<style>
+  :root {
+    --bg-dark: #0b1120;
+    --panel-bg: #151f32;
+    --card-bg: #1e293b;
+    --border: #334155;
+    --text-main: #f8fafc;
+    --text-muted: #94a3b8;
+    --idle: #64748b;
+    --active: #f59e0b;
+    --done: #10b981;
+    --alert: #ef4444;
+    --accent: #38bdf8;
+    --purple: #a855f7;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: "Microsoft JhengHei", "PingFang TC", system-ui, sans-serif; }
+  body { background: var(--bg-dark); color: var(--text-main); min-height: 100vh; display: flex; flex-direction: column; }
+  header {
+    background: #0f172a; border-bottom: 1px solid var(--border); padding: 14px 24px;
+    display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;
+  }
+  .title-group h1 { font-size: 1.32rem; font-weight: 700; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .badge { font-size: 0.78rem; padding: 3px 10px; border-radius: 999px; background: rgba(56,189,248,0.15); color: var(--accent); border: 1px solid rgba(56,189,248,0.35); }
+  .badge.live { background: rgba(16,185,129,0.18); color: #6ee7b7; border-color: rgba(16,185,129,0.45); }
+  .header-controls { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .clock { font-family: monospace; font-size: 1.05rem; color: var(--accent); background: #1e293b; padding: 6px 12px; border-radius: 6px; border: 1px solid var(--border); }
+  button {
+    cursor: pointer; border: none; border-radius: 6px; padding: 8px 13px; font-size: 0.85rem; font-weight: 600;
+    transition: all 0.15s ease;
+  }
+  .btn-primary { background: #0284c7; color: #fff; }
+  .btn-primary:hover { background: #0369a1; }
+  .btn-cloud { background: #0d9488; color: #fff; }
+  .btn-cloud:hover { background: #0f766e; }
+  .btn-zip { background: #7c3aed; color: #fff; }
+  .btn-zip:hover { background: #6d28d9; }
+  .btn-secondary { background: #334155; color: #f1f5f9; }
+  .btn-secondary:hover { background: #475569; }
+  .btn-danger { background: rgba(239,68,68,0.18); color: #fca5a5; border: 1px solid rgba(239,68,68,0.4); }
+  .btn-danger:hover { background: rgba(239,68,68,0.3); }
+
+  .workspace { display: grid; grid-template-columns: 1fr 430px; gap: 20px; padding: 20px; flex: 1; }
+  body.tv-mode .simulator-panel { display: none; }
+  body.tv-mode .workspace { grid-template-columns: 1fr; }
+
+  .tracks-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 18px; align-content: start; }
+  .track-card {
+    background: var(--card-bg); border: 2px solid var(--border); border-radius: 12px; padding: 20px;
+    display: flex; flex-direction: column; gap: 14px; position: relative; overflow: hidden;
+    transition: border-color 0.3s, box-shadow 0.3s;
+  }
+  .track-card.status-active {
+    border-color: var(--active);
+    box-shadow: 0 0 24px rgba(245, 158, 11, 0.22);
+  }
+  .track-card.status-done {
+    border-color: var(--done);
+    box-shadow: 0 0 24px rgba(16, 185, 129, 0.25);
+  }
+  .track-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+  .track-name { font-size: 1.5rem; font-weight: 800; letter-spacing: 0.5px; }
+  .track-sub { font-size: 0.8rem; color: var(--text-muted); margin-top: 3px; }
+  .status-pill {
+    display: inline-flex; align-items: center; gap: 7px; padding: 6px 12px; border-radius: 999px;
+    font-weight: 700; font-size: 0.85rem; white-space: nowrap;
+  }
+  .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+  .pill-idle { background: rgba(100,116,139,0.2); color: #cbd5e1; }
+  .pill-idle .dot { background: var(--idle); }
+  .pill-active { background: rgba(245,158,11,0.2); color: #fcd34d; }
+  .pill-active .dot { background: var(--active); animation: pulse 1s infinite; }
+  .pill-done { background: rgba(16,185,129,0.2); color: #6ee7b7; }
+  .pill-done .dot { background: var(--done); }
+
+  @keyframes pulse {
+    0% { transform: scale(1); opacity: 1; }
+    50% { transform: scale(1.45); opacity: 0.45; }
+    100% { transform: scale(1); opacity: 1; }
+  }
+
+  .progress-row { display: flex; justify-content: space-between; align-items: baseline; }
+  .pct-num { font-size: 2.25rem; font-weight: 900; font-family: monospace; }
+  .count-label { font-size: 0.92rem; color: var(--text-muted); font-weight: 600; }
+  .progress-bar-bg { width: 100%; height: 14px; background: #0f172a; border-radius: 999px; overflow: hidden; border: 1px solid #334155; }
+  .progress-bar-fill { height: 100%; width: 0%; transition: width 0.35s ease, background 0.3s; background: var(--idle); }
+  .status-active .progress-bar-fill { background: linear-gradient(90deg, #d97706, #fbbf24); }
+  .status-done .progress-bar-fill { background: linear-gradient(90deg, #059669, #34d399); }
+
+  .meta-box { background: rgba(15,23,42,0.65); border-radius: 8px; padding: 10px 12px; font-size: 0.83rem; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .meta-box span { color: var(--text-muted); }
+  .meta-box strong { color: #e2e8f0; }
+
+  .tags-list { min-height: 58px; display: flex; flex-wrap: wrap; gap: 6px; align-content: flex-start; }
+  .tag-chip {
+    background: rgba(56,189,248,0.13); border: 1px solid rgba(56,189,248,0.35); color: #bae6fd;
+    font-size: 0.77rem; padding: 4px 8px; border-radius: 6px; display: inline-flex; align-items: center; gap: 5px;
+  }
+  .tag-chip.offline-synced {
+    background: rgba(168,85,247,0.16); border-color: rgba(168,85,247,0.45); color: #e9d5ff;
+  }
+  .tag-chip code { color: #7dd3fc; font-family: monospace; }
+  .tag-chip.offline-synced code { color: #d8b4fe; }
+
+  .card-footer { display: flex; justify-content: flex-end; margin-top: auto; padding-top: 6px; border-top: 1px solid rgba(51,65,85,0.5); }
+
+  .simulator-panel {
+    background: var(--panel-bg); border: 1px solid var(--border); border-radius: 12px; padding: 16px;
+    display: flex; flex-direction: column; gap: 12px; max-height: calc(100vh - 90px); overflow-y: auto;
+  }
+  .sim-header { border-bottom: 1px solid var(--border); padding-bottom: 8px; }
+  .sim-header h2 { font-size: 1.05rem; color: var(--accent); margin-bottom: 4px; }
+  .sim-header p { font-size: 0.78rem; color: var(--text-muted); line-height: 1.42; }
+
+  .net-card {
+    border-radius: 10px; padding: 12px; border: 1px solid rgba(16,185,129,0.4);
+    background: rgba(16,185,129,0.08); display: flex; flex-direction: column; gap: 8px;
+    transition: all 0.25s ease;
+  }
+  .net-card.is-offline {
+    border-color: rgba(239,68,68,0.55);
+    background: rgba(239,68,68,0.12);
+  }
+  .net-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .net-status-text { font-weight: 700; font-size: 0.88rem; display: flex; align-items: center; gap: 6px; }
+  .btn-net-toggle {
+    padding: 6px 11px; font-size: 0.8rem; border-radius: 6px; font-weight: 700;
+    background: #ef4444; color: #fff;
+  }
+  .net-card.is-offline .btn-net-toggle {
+    background: #10b981; color: #fff;
+  }
+  .queue-bar {
+    background: rgba(15,23,42,0.75); border-radius: 6px; padding: 8px 10px; font-size: 0.78rem;
+    display: flex; flex-direction: column; gap: 5px; border: 1px solid var(--border);
+  }
+  .queue-items { display: flex; flex-wrap: wrap; gap: 4px; max-height: 68px; overflow-y: auto; }
+  .q-badge {
+    background: rgba(245,158,11,0.2); border: 1px solid rgba(245,158,11,0.45); color: #fde68a;
+    padding: 2px 6px; border-radius: 4px; font-size: 0.72rem; font-family: monospace;
+  }
+
+  .form-group { display: flex; flex-direction: column; gap: 4px; }
+  .form-group label { font-size: 0.78rem; color: var(--text-muted); font-weight: 600; }
+  select, input {
+    background: #0f172a; border: 1px solid var(--border); color: #fff; padding: 7px 10px; border-radius: 6px; font-size: 0.85rem;
+  }
+  .point-buttons {
+    display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; max-height: 215px; overflow-y: auto;
+    background: #0f172a; padding: 8px; border-radius: 8px; border: 1px solid var(--border);
+  }
+  .pt-btn {
+    background: #1e293b; border: 1px solid #334155; color: #e2e8f0; text-align: left; padding: 6px 8px;
+    border-radius: 6px; font-size: 0.75rem; display: flex; flex-direction: column; gap: 2px;
+  }
+  .pt-btn:hover { border-color: var(--accent); background: #26354d; }
+  .pt-btn.scanned { border-color: var(--done); background: rgba(16,185,129,0.15); }
+  .pt-btn.queued { border-color: var(--active); background: rgba(245,158,11,0.18); }
+  .pt-btn .uid { font-family: monospace; color: #94a3b8; font-size: 0.69rem; }
+
+  .log-box {
+    background: #090d16; border: 1px solid var(--border); border-radius: 8px; padding: 9px;
+    font-family: monospace; font-size: 0.74rem; height: 165px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px;
+  }
+  .log-entry { border-bottom: 1px dashed #1e293b; padding-bottom: 3px; line-height: 1.38; }
+  .log-ok { color: #6ee7b7; }
+  .log-dup { color: #fcd34d; }
+  .log-err { color: #fca5a5; }
+  .log-sync { color: #d8b4fe; }
+
+  /* Modal for Real Cloud Sync URL */
+  .modal-backdrop {
+    display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.7); z-index: 100;
+    justify-content: center; align-items: center; padding: 20px;
+  }
+  .modal-backdrop.open { display: flex; }
+  .modal-box {
+    background: #1e293b; border: 1px solid #475569; border-radius: 12px; max-width: 540px; width: 100%;
+    padding: 22px; display: flex; flex-direction: column; gap: 14px;
+  }
+
+  @media (max-width: 1024px) {
+    .workspace { grid-template-columns: 1fr; }
+    .tracks-grid { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="title-group">
+    <h1>🚆 新店機廠 車下巡檢即時調度看板 <span class="badge" id="connBadge">支援無訊號暫存 ＆ 離線批次補傳</span></h1>
+  </div>
+  <div class="header-controls">
+    <div class="clock" id="clockDisplay">--:--:--</div>
+    <button class="btn-cloud" onclick="openCloudModal()">🔗 串接實機 APK 雲端網址</button>
+    <button class="btn-zip" onclick="downloadEmbeddedApkZip()">📦 下載 Android 自動打包專案 (.zip)</button>
+    <button class="btn-secondary" onclick="toggleTvMode()">📺 電視牆模式</button>
+    <button class="btn-secondary" onclick="exportCsv()">📥 匯出紀錄 CSV</button>
+    <button class="btn-danger" onclick="resetAllTracks()">🔄 全部歸零</button>
+  </div>
+</header>
+
+<div class="workspace">
+  <div class="tracks-grid" id="tracksContainer"></div>
+
+  <div class="simulator-panel">
+    <div class="sim-header">
+      <h2>📱 手機無感背景 APK 模擬器（含離線佇列）</h2>
+      <p>可切換模擬「車下檢查坑無訊號」狀態：靠卡當下先將真實時間與卡號寫入公務機本地佇列，待走出車下恢復訊號時一次打包補傳！</p>
+    </div>
+
+    <div class="net-card" id="netCard">
+      <div class="net-top">
+        <div class="net-status-text" id="netStatusText">🟢 手機網路狀態：4G / Wi-Fi 連線正常</div>
+        <button class="btn-net-toggle" id="btnNetToggle" onclick="togglePhoneNetwork()">模擬進入車下無訊號</button>
+      </div>
+      <div class="queue-bar">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <span>📦 手機本地待補傳佇列（SQLite）：</span>
+          <strong id="queueCountLabel" style="color:#38bdf8;">0 筆</strong>
+        </div>
+        <div class="queue-items" id="queueItemsBox">
+          <span style="color:#64748b;">目前無暫存紀錄（連線中靠卡將即時秒傳）</span>
+        </div>
+      </div>
+    </div>
+
+    <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px;">
+      <div class="form-group">
+        <label>模擬公務機編號 / 人員</label>
+        <select id="simDevice">
+          <option value="公務機#01">公務機#01</option>
+          <option value="公務機#02">公務機#02</option>
+          <option value="公務機#03">公務機#03</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label>編碼格式模擬</label>
+        <select id="simByteOrder" onchange="renderPointButtons()">
+          <option value="normal">清單原碼 (如 3A2240D4)</option>
+          <option value="reversed">Android反序 (如 D440223A)</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="form-group">
+      <label>選擇要模擬靠卡的軌道（點擊下方真實管制點立即觸發靠卡）</label>
+      <select id="simTrackSelect" onchange="renderPointButtons()">
+        <option value="102">新店 102 軌（共 37 點，任靠 4 點完修）</option>
+        <option value="101">新店 101 軌（共 37 點，任靠 4 點完修）</option>
+        <option value="103">新店 103 軌（共 37 點，任靠 4 點完修）</option>
+        <option value="104">新店 104 軌（共 6 點，任靠 4 點完修）</option>
+      </select>
+    </div>
+
+    <div style="display:flex; gap:8px;">
+      <button class="btn-primary" style="flex:1;" onclick="simulateAuto4()">⚡ 一鍵連靠該軌隨機 4 點</button>
+      <button class="btn-secondary" style="flex:1;" onclick="simulateOfflineWalkthrough()">🧪 一鍵演練「車下斷網靠4點→出坑補傳」</button>
+    </div>
+
+    <div class="point-buttons" id="pointButtonsBox"></div>
+
+    <div class="form-group">
+      <label>即時背景封包 ＆ 離線佇列日誌：</label>
+      <div class="log-box" id="eventLog"></div>
+    </div>
+  </div>
+</div>
+
+<!-- Cloud Live Binding Modal -->
+<div class="modal-backdrop" id="cloudModal">
+  <div class="modal-box">
+    <h3 style="color:#38bdf8;">🔗 串接真實手機 APK 即時接收網址（Firebase Realtime DB）</h3>
+    <p style="font-size:0.84rem; color:#cbd5e1; line-height:1.5;">
+      當您將 APK 安裝到現場公務機後，只要把同一個免費的 Firebase Realtime Database 網址貼在這裡與手機設定頁，現場公務機靠卡（或走出車下補傳）就會即時點亮這台電腦螢幕！
+    </p>
+    <div class="form-group">
+      <label>Firebase Realtime Database 網址：</label>
+      <input type="text" id="firebaseUrlInput" placeholder="https://your-project-default-rtdb.asia-southeast1.firebasedatabase.app" />
+    </div>
+    <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:6px;">
+      <button class="btn-secondary" onclick="closeCloudModal()">關閉</button>
+      <button class="btn-cloud" onclick="saveAndConnectCloud()">儲存並啟動實機即時監聽</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const DEPOT_DATA = {"tracks": {"101": {"name": "新店 101 軌", "totalPoints": 37, "targetCount": 4, "type": "標準檢修軌 (DM1/M2/T)"}, "102": {"name": "新店 102 軌", "totalPoints": 37, "targetCount": 4, "type": "標準檢修軌 (DM1/M2/T)"}, "103": {"name": "新店 103 軌", "totalPoints": 37, "targetCount": 4, "type": "標準檢修軌 (DM1/M2/T)"}, "104": {"name": "新店 104 軌", "totalPoints": 6, "targetCount": 4, "type": "頂升檢修軌"}}, "pointsByTrack": {"101": [{"track": "101", "code": "011EDXA01", "desc": "新店101軌-DM1單-AX", "shortLabel": "DM1單-AX", "tagId": "3A193064", "revTagId": "6430193A"}, {"track": "101", "code": "011EDXB01", "desc": "新店101軌-DM1單-BX", "shortLabel": "DM1單-BX", "tagId": "3A382494", "revTagId": "9424383A"}, {"track": "101", "code": "011EDXC01", "desc": "新店101軌-DM1單-CX", "shortLabel": "DM1單-CX", "tagId": "3A22FAC4", "revTagId": "C4FA223A"}, {"track": "101", "code": "011EDYA01", "desc": "新店101軌-DM1單-AY", "shortLabel": "DM1單-AY", "tagId": "3A266EC4", "revTagId": "C46E263A"}, {"track": "101", "code": "011EDYB01", "desc": "新店101軌-DM1單-BY", "shortLabel": "DM1單-BY", "tagId": "3A2640D4", "revTagId": "D440263A"}, {"track": "101", "code": "011EDYC01", "desc": "新店101軌-DM1單-CY", "shortLabel": "DM1單-CY", "tagId": "3A1FC2D4", "revTagId": "D4C21F3A"}, {"track": "101", "code": "011EMXA01", "desc": "新店101軌-M2單-AX", "shortLabel": "M2單-AX", "tagId": "3A2DA294", "revTagId": "94A22D3A"}, {"track": "101", "code": "011EMXB01", "desc": "新店101軌-M2單-BX", "shortLabel": "M2單-BX", "tagId": "3A16CD44", "revTagId": "44CD163A"}, {"track": "101", "code": "011EMXC01", "desc": "新店101軌-M2單-CX", "shortLabel": "M2單-CX", "tagId": "3A2820A4", "revTagId": "A420283A"}, {"track": "101", "code": "011EMYA01", "desc": "新店101軌-M2單-AY", "shortLabel": "M2單-AY", "tagId": "3A355394", "revTagId": "9453353A"}, {"track": "101", "code": "011EMYB01", "desc": "新店101軌-M2單-BY", "shortLabel": "M2單-BY", "tagId": "3A2E59F4", "revTagId": "F4592E3A"}, {"track": "101", "code": "011EMYC01", "desc": "新店101軌-M2單-CY", "shortLabel": "M2單-CY", "tagId": "3A227044", "revTagId": "4470223A"}, {"track": "101", "code": "011ETXA01", "desc": "新店101軌-T單-AX", "shortLabel": "T單-AX", "tagId": "3A3802B4", "revTagId": "B402383A"}, {"track": "101", "code": "011ETXB01", "desc": "新店101軌-T單-BX", "shortLabel": "T單-BX", "tagId": "3A377A94", "revTagId": "947A373A"}, {"track": "101", "code": "011ETXC01", "desc": "新店101軌-T單-CX", "shortLabel": "T單-CX", "tagId": "3A1FA194", "revTagId": "94A11F3A"}, {"track": "101", "code": "011ETYA01", "desc": "新店101軌-T單-AY", "shortLabel": "T單-AY", "tagId": "3A337E14", "revTagId": "147E333A"}, {"track": "101", "code": "011ETYB01", "desc": "新店101軌-T單-BY", "shortLabel": "T單-BY", "tagId": "3A379934", "revTagId": "3499373A"}, {"track": "101", "code": "011ETYC01", "desc": "新店101軌-T單-CY", "shortLabel": "T單-CY", "tagId": "3A2A76D4", "revTagId": "D4762A3A"}, {"track": "101", "code": "012EDXA01", "desc": "新店101軌-DM1雙-AX", "shortLabel": "DM1雙-AX", "tagId": "3A32B394", "revTagId": "94B3323A"}, {"track": "101", "code": "012EDXB01", "desc": "新店101軌-DM1雙-BX", "shortLabel": "DM1雙-BX", "tagId": "3A35A0B4", "revTagId": "B4A0353A"}, {"track": "101", "code": "012EDXC01", "desc": "新店101軌-DM1雙-CX", "shortLabel": "DM1雙-CX", "tagId": "3A22A444", "revTagId": "44A4223A"}, {"track": "101", "code": "012EDYA01", "desc": "新店101軌-DM1雙-AY", "shortLabel": "DM1雙-AY", "tagId": "3A25D6E4", "revTagId": "E4D6253A"}, {"track": "101", "code": "012EDYB01", "desc": "新店101軌-DM1雙-BY", "shortLabel": "DM1雙-BY", "tagId": "3A3617D4", "revTagId": "D417363A"}, {"track": "101", "code": "012EDYC01", "desc": "新店101軌-DM1雙-CY", "shortLabel": "DM1雙-CY", "tagId": "3A1F6CB4", "revTagId": "B46C1F3A"}, {"track": "101", "code": "012EMXA01", "desc": "新店101軌-M2雙-AX", "shortLabel": "M2雙-AX", "tagId": "3A254934", "revTagId": "3449253A"}, {"track": "101", "code": "012EMXB01", "desc": "新店101軌-M2雙-BX", "shortLabel": "M2雙-BX", "tagId": "3A1ADB94", "revTagId": "94DB1A3A"}, {"track": "101", "code": "012EMXC01", "desc": "新店101軌-M2雙-CX", "shortLabel": "M2雙-CX", "tagId": "3A288CC4", "revTagId": "C48C283A"}, {"track": "101", "code": "012EMYA01", "desc": "新店101軌-M2雙-AY", "shortLabel": "M2雙-AY", "tagId": "3A2ADF04", "revTagId": "04DF2A3A"}, {"track": "101", "code": "012EMYB01", "desc": "新店101軌-M2雙-BY", "shortLabel": "M2雙-BY", "tagId": "3A248A54", "revTagId": "548A243A"}, {"track": "101", "code": "012EMYC01", "desc": "新店101軌-M2雙-CY", "shortLabel": "M2雙-CY", "tagId": "3A2E72A4", "revTagId": "A4722E3A"}, {"track": "101", "code": "012ETXA01", "desc": "新店101軌-T雙-AX", "shortLabel": "T雙-AX", "tagId": "3A1B91A4", "revTagId": "A4911B3A"}, {"track": "101", "code": "012ETXB01", "desc": "新店101軌-T雙-BX", "shortLabel": "T雙-BX", "tagId": "3A2C0894", "revTagId": "94082C3A"}, {"track": "101", "code": "012ETXC01", "desc": "新店101軌-T雙-CX", "shortLabel": "T雙-CX", "tagId": "3A2B9634", "revTagId": "34962B3A"}, {"track": "101", "code": "012ETYA01", "desc": "新店101軌-T雙-AY", "shortLabel": "T雙-AY", "tagId": "3A298FF4", "revTagId": "F48F293A"}, {"track": "101", "code": "012ETYB01", "desc": "新店101軌-T雙-BY", "shortLabel": "T雙-BY", "tagId": "3A383774", "revTagId": "7437383A"}, {"track": "101", "code": "012ETYC01", "desc": "新店101軌-T雙-CY", "shortLabel": "T雙-CY", "tagId": "3A214784", "revTagId": "8447213A"}, {"track": "101", "code": "101X01", "desc": "新店101軌", "shortLabel": "軌道基準點", "tagId": "3A357B14", "revTagId": "147B353A"}], "102": [{"track": "102", "code": "021EDXA01", "desc": "新店102軌-DM1單-AX", "shortLabel": "DM1單-AX", "tagId": "3A2240D4", "revTagId": "D440223A"}, {"track": "102", "code": "021EDXB01", "desc": "新店102軌-DM1單-BX", "shortLabel": "DM1單-BX", "tagId": "3A1D6794", "revTagId": "94671D3A"}, {"track": "102", "code": "021EDXC01", "desc": "新店102軌-DM1單-CX", "shortLabel": "DM1單-CX", "tagId": "3A289B84", "revTagId": "849B283A"}, {"track": "102", "code": "021EDYA01", "desc": "新店102軌-DM1單-AY", "shortLabel": "DM1單-AY", "tagId": "3A311D64", "revTagId": "641D313A"}, {"track": "102", "code": "021EDYB01", "desc": "新店102軌-DM1單-BY", "shortLabel": "DM1單-BY", "tagId": "3A222144", "revTagId": "4421223A"}, {"track": "102", "code": "021EDYC01", "desc": "新店102軌-DM1單-CY", "shortLabel": "DM1單-CY", "tagId": "3A37A554", "revTagId": "54A5373A"}, {"track": "102", "code": "021EMXA01", "desc": "新店102軌-M2單-AX", "shortLabel": "M2單-AX", "tagId": "3A330404", "revTagId": "0404333A"}, {"track": "102", "code": "021EMXB01", "desc": "新店102軌-M2單-BX", "shortLabel": "M2單-BX", "tagId": "3A1A0394", "revTagId": "94031A3A"}, {"track": "102", "code": "021EMXC01", "desc": "新店102軌-M2單-CX", "shortLabel": "M2單-CX", "tagId": "3A357AA4", "revTagId": "A47A353A"}, {"track": "102", "code": "021EMYA01", "desc": "新店102軌-M2單-AY", "shortLabel": "M2單-AY", "tagId": "3A178DA4", "revTagId": "A48D173A"}, {"track": "102", "code": "021EMYB01", "desc": "新店102軌-M2單-BY", "shortLabel": "M2單-BY", "tagId": "3A1A4274", "revTagId": "74421A3A"}, {"track": "102", "code": "021EMYC01", "desc": "新店102軌-M2單-CY", "shortLabel": "M2單-CY", "tagId": "3A191654", "revTagId": "5416193A"}, {"track": "102", "code": "021ETXA01", "desc": "新店102軌-T單-AX", "shortLabel": "T單-AX", "tagId": "3A316444", "revTagId": "4464313A"}, {"track": "102", "code": "021ETXB01", "desc": "新店102軌-T單-BX", "shortLabel": "T單-BX", "tagId": "3A2C3E64", "revTagId": "643E2C3A"}, {"track": "102", "code": "021ETXC01", "desc": "新店102軌-T單-CX", "shortLabel": "T單-CX", "tagId": "3A2DBDA4", "revTagId": "A4BD2D3A"}, {"track": "102", "code": "021ETYA01", "desc": "新店102軌-T單-AY", "shortLabel": "T單-AY", "tagId": "3A19CBB4", "revTagId": "B4CB193A"}, {"track": "102", "code": "021ETYB01", "desc": "新店102軌-T單-BY", "shortLabel": "T單-BY", "tagId": "3A1C41B4", "revTagId": "B4411C3A"}, {"track": "102", "code": "021ETYC01", "desc": "新店102軌-T單-CY", "shortLabel": "T單-CY", "tagId": "3A1ED854", "revTagId": "54D81E3A"}, {"track": "102", "code": "022EDXA01", "desc": "新店102軌-DM1雙-AX", "shortLabel": "DM1雙-AX", "tagId": "3A2E7414", "revTagId": "14742E3A"}, {"track": "102", "code": "022EDXB01", "desc": "新店102軌-DM1雙-BX", "shortLabel": "DM1雙-BX", "tagId": "3A196C64", "revTagId": "646C193A"}, {"track": "102", "code": "022EDXC01", "desc": "新店102軌-DM1雙-CX", "shortLabel": "DM1雙-CX", "tagId": "3A18A3D4", "revTagId": "D4A3183A"}, {"track": "102", "code": "022EDYA01", "desc": "新店102軌-DM1雙-AY", "shortLabel": "DM1雙-AY", "tagId": "3A209D44", "revTagId": "449D203A"}, {"track": "102", "code": "022EDYB01", "desc": "新店102軌-DM1雙-BY", "shortLabel": "DM1雙-BY", "tagId": "3A293A24", "revTagId": "243A293A"}, {"track": "102", "code": "022EDYC01", "desc": "新店102軌-DM1雙-CY", "shortLabel": "DM1雙-CY", "tagId": "3A2C3604", "revTagId": "04362C3A"}, {"track": "102", "code": "022EMXA01", "desc": "新店102軌-M2雙-AX", "shortLabel": "M2雙-AX", "tagId": "3A21CC24", "revTagId": "24CC213A"}, {"track": "102", "code": "022EMXB01", "desc": "新店102軌-M2雙-BX", "shortLabel": "M2雙-BX", "tagId": "3A1B1214", "revTagId": "14121B3A"}, {"track": "102", "code": "022EMXC01", "desc": "新店102軌-M2雙-CX", "shortLabel": "M2雙-CX", "tagId": "3A17BCD4", "revTagId": "D4BC173A"}, {"track": "102", "code": "022EMYA01", "desc": "新店102軌-M2雙-AY", "shortLabel": "M2雙-AY", "tagId": "3A1BBEF4", "revTagId": "F4BE1B3A"}, {"track": "102", "code": "022EMYB01", "desc": "新店102軌-M2雙-BY", "shortLabel": "M2雙-BY", "tagId": "3A2C3B74", "revTagId": "743B2C3A"}, {"track": "102", "code": "022EMYC01", "desc": "新店102軌-M2雙-CY", "shortLabel": "M2雙-CY", "tagId": "3A29EE94", "revTagId": "94EE293A"}, {"track": "102", "code": "022ETXA01", "desc": "新店102軌-T雙-AX", "shortLabel": "T雙-AX", "tagId": "3A27B764", "revTagId": "64B7273A"}, {"track": "102", "code": "022ETXB01", "desc": "新店102軌-T雙-BX", "shortLabel": "T雙-BX", "tagId": "3A2334A4", "revTagId": "A434233A"}, {"track": "102", "code": "022ETXC01", "desc": "新店102軌-T雙-CX", "shortLabel": "T雙-CX", "tagId": "3A2976F4", "revTagId": "F476293A"}, {"track": "102", "code": "022ETYA01", "desc": "新店102軌-T雙-AY", "shortLabel": "T雙-AY", "tagId": "3A2CBF34", "revTagId": "34BF2C3A"}, {"track": "102", "code": "022ETYB01", "desc": "新店102軌-T雙-BY", "shortLabel": "T雙-BY", "tagId": "3A2341E4", "revTagId": "E441233A"}, {"track": "102", "code": "022ETYC01", "desc": "新店102軌-T雙-CY", "shortLabel": "T雙-CY", "tagId": "3A1A7604", "revTagId": "04761A3A"}, {"track": "102", "code": "102X01", "desc": "新店102軌", "shortLabel": "軌道基準點", "tagId": "3A1EF124", "revTagId": "24F11E3A"}], "103": [{"track": "103", "code": "031EDXA01", "desc": "新店103軌-DM1單-AX", "shortLabel": "DM1單-AX", "tagId": "3A377DF4", "revTagId": "F47D373A"}, {"track": "103", "code": "031EDXB01", "desc": "新店103軌-DM1單-BX", "shortLabel": "DM1單-BX", "tagId": "3A1A6B04", "revTagId": "046B1A3A"}, {"track": "103", "code": "031EDXC01", "desc": "新店103軌-DM1單-CX", "shortLabel": "DM1單-CX", "tagId": "3A2D3A64", "revTagId": "643A2D3A"}, {"track": "103", "code": "031EDYA01", "desc": "新店103軌-DM1單-AY", "shortLabel": "DM1單-AY", "tagId": "3A2D8C24", "revTagId": "248C2D3A"}, {"track": "103", "code": "031EDYB01", "desc": "新店103軌-DM1單-BY", "shortLabel": "DM1單-BY", "tagId": "3A2AACD4", "revTagId": "D4AC2A3A"}, {"track": "103", "code": "031EDYC01", "desc": "新店103軌-DM1單-CY", "shortLabel": "DM1單-CY", "tagId": "3A2BA024", "revTagId": "24A02B3A"}, {"track": "103", "code": "031EMXA01", "desc": "新店103軌-M2單-AX", "shortLabel": "M2單-AX", "tagId": "3A26AC44", "revTagId": "44AC263A"}, {"track": "103", "code": "031EMXB01", "desc": "新店103軌-M2單-BX", "shortLabel": "M2單-BX", "tagId": "3A3713A4", "revTagId": "A413373A"}, {"track": "103", "code": "031EMXC01", "desc": "新店103軌-M2單-CX", "shortLabel": "M2單-CX", "tagId": "3A2F0D54", "revTagId": "540D2F3A"}, {"track": "103", "code": "031EMYA01", "desc": "新店103軌-M2單-AY", "shortLabel": "M2單-AY", "tagId": "3A23AB44", "revTagId": "44AB233A"}, {"track": "103", "code": "031EMYB01", "desc": "新店103軌-M2單-BY", "shortLabel": "M2單-BY", "tagId": "3A3845F4", "revTagId": "F445383A"}, {"track": "103", "code": "031EMYC01", "desc": "新店103軌-M2單-CY", "shortLabel": "M2單-CY", "tagId": "3A2D3B44", "revTagId": "443B2D3A"}, {"track": "103", "code": "031ETXA01", "desc": "新店103軌-T單-AX", "shortLabel": "T單-AX", "tagId": "3A1CF014", "revTagId": "14F01C3A"}, {"track": "103", "code": "031ETXB01", "desc": "新店103軌-T單-BX", "shortLabel": "T單-BX", "tagId": "3A26AE44", "revTagId": "44AE263A"}, {"track": "103", "code": "031ETXC01", "desc": "新店103軌-T單-CX", "shortLabel": "T單-CX", "tagId": "3A204234", "revTagId": "3442203A"}, {"track": "103", "code": "031ETYA01", "desc": "新店103軌-T單-AY", "shortLabel": "T單-AY", "tagId": "3A22F324", "revTagId": "24F3223A"}, {"track": "103", "code": "031ETYB01", "desc": "新店103軌-T單-BY", "shortLabel": "T單-BY", "tagId": "3A29EF14", "revTagId": "14EF293A"}, {"track": "103", "code": "031ETYC01", "desc": "新店103軌-T單-CY", "shortLabel": "T單-CY", "tagId": "3A1DE5F4", "revTagId": "F4E51D3A"}, {"track": "103", "code": "032EDXA01", "desc": "新店103軌-DM1雙-AX", "shortLabel": "DM1雙-AX", "tagId": "3A1CAB34", "revTagId": "34AB1C3A"}, {"track": "103", "code": "032EDXB01", "desc": "新店103軌-DM1雙-BX", "shortLabel": "DM1雙-BX", "tagId": "3A221B64", "revTagId": "641B223A"}, {"track": "103", "code": "032EDXC01", "desc": "新店103軌-DM1雙-CX", "shortLabel": "DM1雙-CX", "tagId": "3A170CD4", "revTagId": "D40C173A"}, {"track": "103", "code": "032EDYA01", "desc": "新店103軌-DM1雙-AY", "shortLabel": "DM1雙-AY", "tagId": "3A2160F4", "revTagId": "F460213A"}, {"track": "103", "code": "032EDYB01", "desc": "新店103軌-DM1雙-BY", "shortLabel": "DM1雙-BY", "tagId": "3A1B2BA4", "revTagId": "A42B1B3A"}, {"track": "103", "code": "032EDYC01", "desc": "新店103軌-DM1雙-CY", "shortLabel": "DM1雙-CY", "tagId": "3A25CA24", "revTagId": "24CA253A"}, {"track": "103", "code": "032EMXA01", "desc": "新店103軌-M2雙-AX", "shortLabel": "M2雙-AX", "tagId": "3A1F7734", "revTagId": "34771F3A"}, {"track": "103", "code": "032EMXB01", "desc": "新店103軌-M2雙-BX", "shortLabel": "M2雙-BX", "tagId": "3A273344", "revTagId": "4433273A"}, {"track": "103", "code": "032EMXC01", "desc": "新店103軌-M2雙-CX", "shortLabel": "M2雙-CX", "tagId": "3A25AEB4", "revTagId": "B4AE253A"}, {"track": "103", "code": "032EMYA01", "desc": "新店103軌-M2雙-AY", "shortLabel": "M2雙-AY", "tagId": "3A2E6634", "revTagId": "34662E3A"}, {"track": "103", "code": "032EMYB01", "desc": "新店103軌-M2雙-BY", "shortLabel": "M2雙-BY", "tagId": "3A32ADF4", "revTagId": "F4AD323A"}, {"track": "103", "code": "032EMYC01", "desc": "新店103軌-M2雙-CY", "shortLabel": "M2雙-CY", "tagId": "3A2FA994", "revTagId": "94A92F3A"}, {"track": "103", "code": "032ETXA01", "desc": "新店103軌-T雙-AX", "shortLabel": "T雙-AX", "tagId": "3A36D3E4", "revTagId": "E4D3363A"}, {"track": "103", "code": "032ETXB01", "desc": "新店103軌-T雙-BX", "shortLabel": "T雙-BX", "tagId": "3A2ED8A4", "revTagId": "A4D82E3A"}, {"track": "103", "code": "032ETXC01", "desc": "新店103軌-T雙-CX", "shortLabel": "T雙-CX", "tagId": "3A28CF34", "revTagId": "34CF283A"}, {"track": "103", "code": "032ETYA01", "desc": "新店103軌-T雙-AY", "shortLabel": "T雙-AY", "tagId": "3A1F4594", "revTagId": "94451F3A"}, {"track": "103", "code": "032ETYB01", "desc": "新店103軌-T雙-BY", "shortLabel": "T雙-BY", "tagId": "3A19AA64", "revTagId": "64AA193A"}, {"track": "103", "code": "032ETYC01", "desc": "新店103軌-T雙-CY", "shortLabel": "T雙-CY", "tagId": "3A2CC304", "revTagId": "04C32C3A"}, {"track": "103", "code": "103X01", "desc": "新店103軌", "shortLabel": "軌道基準點", "tagId": "3A317284", "revTagId": "8472313A"}], "104": [{"track": "104", "code": "041EDXA01", "desc": "新店104軌-頂升(DM1單-A)", "shortLabel": "頂升(DM1單-A)", "tagId": "3A2E3B14", "revTagId": "143B2E3A"}, {"track": "104", "code": "041EDXB01", "desc": "新店104軌-頂升(DM1單-B)", "shortLabel": "頂升(DM1單-B)", "tagId": "3A215044", "revTagId": "4450213A"}, {"track": "104", "code": "041EMXA01", "desc": "新店104軌-頂升(M2單-A)", "shortLabel": "頂升(M2單-A)", "tagId": "3A1C3614", "revTagId": "14361C3A"}, {"track": "104", "code": "041EMXB01", "desc": "新店104軌-頂升(M2單-B)", "shortLabel": "頂升(M2單-B)", "tagId": "3A29A694", "revTagId": "94A6293A"}, {"track": "104", "code": "041ETXA01", "desc": "新店104軌-頂升(T單-A)", "shortLabel": "頂升(T單-A)", "tagId": "3A2035A4", "revTagId": "A435203A"}, {"track": "104", "code": "041ETXB01", "desc": "新店104軌-頂升(T單-B)", "shortLabel": "頂升(T單-B)", "tagId": "3A1AD214", "revTagId": "14D21A3A"}]}, "tagLookup": {"3A193064": {"track": "101", "code": "011EDXA01", "desc": "新店101軌-DM1單-AX", "shortLabel": "DM1單-AX", "tagId": "3A193064", "revTagId": "6430193A"}, "6430193A": {"track": "101", "code": "011EDXA01", "desc": "新店101軌-DM1單-AX", "shortLabel": "DM1單-AX", "tagId": "3A193064", "revTagId": "6430193A"}, "3A382494": {"track": "101", "code": "011EDXB01", "desc": "新店101軌-DM1單-BX", "shortLabel": "DM1單-BX", "tagId": "3A382494", "revTagId": "9424383A"}, "9424383A": {"track": "101", "code": "011EDXB01", "desc": "新店101軌-DM1單-BX", "shortLabel": "DM1單-BX", "tagId": "3A382494", "revTagId": "9424383A"}, "3A22FAC4": {"track": "101", "code": "011EDXC01", "desc": "新店101軌-DM1單-CX", "shortLabel": "DM1單-CX", "tagId": "3A22FAC4", "revTagId": "C4FA223A"}, "C4FA223A": {"track": "101", "code": "011EDXC01", "desc": "新店101軌-DM1單-CX", "shortLabel": "DM1單-CX", "tagId": "3A22FAC4", "revTagId": "C4FA223A"}, "3A266EC4": {"track": "101", "code": "011EDYA01", "desc": "新店101軌-DM1單-AY", "shortLabel": "DM1單-AY", "tagId": "3A266EC4", "revTagId": "C46E263A"}, "C46E263A": {"track": "101", "code": "011EDYA01", "desc": "新店101軌-DM1單-AY", "shortLabel": "DM1單-AY", "tagId": "3A266EC4", "revTagId": "C46E263A"}, "3A2640D4": {"track": "101", "code": "011EDYB01", "desc": "新店101軌-DM1單-BY", "shortLabel": "DM1單-BY", "tagId": "3A2640D4", "revTagId": "D440263A"}, "D440263A": {"track": "101", "code": "011EDYB01", "desc": "新店101軌-DM1單-BY", "shortLabel": "DM1單-BY", "tagId": "3A2640D4", "revTagId": "D440263A"}, "3A1FC2D4": {"track": "101", "code": "011EDYC01", "desc": "新店101軌-DM1單-CY", "shortLabel": "DM1單-CY", "tagId": "3A1FC2D4", "revTagId": "D4C21F3A"}, "D4C21F3A": {"track": "101", "code": "011EDYC01", "desc": "新店101軌-DM1單-CY", "shortLabel": "DM1單-CY", "tagId": "3A1FC2D4", "revTagId": "D4C21F3A"}, "3A2DA294": {"track": "101", "code": "011EMXA01", "desc": "新店101軌-M2單-AX", "shortLabel": "M2單-AX", "tagId": "3A2DA294", "revTagId": "94A22D3A"}, "94A22D3A": {"track": "101", "code": "011EMXA01", "desc": "新店101軌-M2單-AX", "shortLabel": "M2單-AX", "tagId": "3A2DA294", "revTagId": "94A22D3A"}, "3A16CD44": {"track": "101", "code": "011EMXB01", "desc": "新店101軌-M2單-BX", "shortLabel": "M2單-BX", "tagId": "3A16CD44", "revTagId": "44CD163A"}, "44CD163A": {"track": "101", "code": "011EMXB01", "desc": "新店101軌-M2單-BX", "shortLabel": "M2單-BX", "tagId": "3A16CD44", "revTagId": "44CD163A"}, "3A2820A4": {"track": "101", "code": "011EMXC01", "desc": "新店101軌-M2單-CX", "shortLabel": "M2單-CX", "tagId": "3A2820A4", "revTagId": "A420283A"}, "A420283A": {"track": "101", "code": "011EMXC01", "desc": "新店101軌-M2單-CX", "shortLabel": "M2單-CX", "tagId": "3A2820A4", "revTagId": "A420283A"}, "3A355394": {"track": "101", "code": "011EMYA01", "desc": "新店101軌-M2單-AY", "shortLabel": "M2單-AY", "tagId": "3A355394", "revTagId": "9453353A"}, "9453353A": {"track": "101", "code": "011EMYA01", "desc": "新店101軌-M2單-AY", "shortLabel": "M2單-AY", "tagId": "3A355394", "revTagId": "9453353A"}, "3A2E59F4": {"track": "101", "code": "011EMYB01", "desc": "新店101軌-M2單-BY", "shortLabel": "M2單-BY", "tagId": "3A2E59F4", "revTagId": "F4592E3A"}, "F4592E3A": {"track": "101", "code": "011EMYB01", "desc": "新店101軌-M2單-BY", "shortLabel": "M2單-BY", "tagId": "3A2E59F4", "revTagId": "F4592E3A"}, "3A227044": {"track": "101", "code": "011EMYC01", "desc": "新店101軌-M2單-CY", "shortLabel": "M2單-CY", "tagId": "3A227044", "revTagId": "4470223A"}, "4470223A": {"track": "101", "code": "011EMYC01", "desc": "新店101軌-M2單-CY", "shortLabel": "M2單-CY", "tagId": "3A227044", "revTagId": "4470223A"}, "3A3802B4": {"track": "101", "code": "011ETXA01", "desc": "新店101軌-T單-AX", "shortLabel": "T單-AX", "tagId": "3A3802B4", "revTagId": "B402383A"}, "B402383A": {"track": "101", "code": "011ETXA01", "desc": "新店101軌-T單-AX", "shortLabel": "T單-AX", "tagId": "3A3802B4", "revTagId": "B402383A"}, "3A377A94": {"track": "101", "code": "011ETXB01", "desc": "新店101軌-T單-BX", "shortLabel": "T單-BX", "tagId": "3A377A94", "revTagId": "947A373A"}, "947A373A": {"track": "101", "code": "011ETXB01", "desc": "新店101軌-T單-BX", "shortLabel": "T單-BX", "tagId": "3A377A94", "revTagId": "947A373A"}, "3A1FA194": {"track": "101", "code": "011ETXC01", "desc": "新店101軌-T單-CX", "shortLabel": "T單-CX", "tagId": "3A1FA194", "revTagId": "94A11F3A"}, "94A11F3A": {"track": "101", "code": "011ETXC01", "desc": "新店101軌-T單-CX", "shortLabel": "T單-CX", "tagId": "3A1FA194", "revTagId": "94A11F3A"}, "3A337E14": {"track": "101", "code": "011ETYA01", "desc": "新店101軌-T單-AY", "shortLabel": "T單-AY", "tagId": "3A337E14", "revTagId": "147E333A"}, "147E333A": {"track": "101", "code": "011ETYA01", "desc": "新店101軌-T單-AY", "shortLabel": "T單-AY", "tagId": "3A337E14", "revTagId": "147E333A"}, "3A379934": {"track": "101", "code": "011ETYB01", "desc": "新店101軌-T單-BY", "shortLabel": "T單-BY", "tagId": "3A379934", "revTagId": "3499373A"}, "3499373A": {"track": "101", "code": "011ETYB01", "desc": "新店101軌-T單-BY", "shortLabel": "T單-BY", "tagId": "3A379934", "revTagId": "3499373A"}, "3A2A76D4": {"track": "101", "code": "011ETYC01", "desc": "新店101軌-T單-CY", "shortLabel": "T單-CY", "tagId": "3A2A76D4", "revTagId": "D4762A3A"}, "D4762A3A": {"track": "101", "code": "011ETYC01", "desc": "新店101軌-T單-CY", "shortLabel": "T單-CY", "tagId": "3A2A76D4", "revTagId": "D4762A3A"}, "3A32B394": {"track": "101", "code": "012EDXA01", "desc": "新店101軌-DM1雙-AX", "shortLabel": "DM1雙-AX", "tagId": "3A32B394", "revTagId": "94B3323A"}, "94B3323A": {"track": "101", "code": "012EDXA01", "desc": "新店101軌-DM1雙-AX", "shortLabel": "DM1雙-AX", "tagId": "3A32B394", "revTagId": "94B3323A"}, "3A35A0B4": {"track": "101", "code": "012EDXB01", "desc": "新店101軌-DM1雙-BX", "shortLabel": "DM1雙-BX", "tagId": "3A35A0B4", "revTagId": "B4A0353A"}, "B4A0353A": {"track": "101", "code": "012EDXB01", "desc": "新店101軌-DM1雙-BX", "shortLabel": "DM1雙-BX", "tagId": "3A35A0B4", "revTagId": "B4A0353A"}, "3A22A444": {"track": "101", "code": "012EDXC01", "desc": "新店101軌-DM1雙-CX", "shortLabel": "DM1雙-CX", "tagId": "3A22A444", "revTagId": "44A4223A"}, "44A4223A": {"track": "101", "code": "012EDXC01", "desc": "新店101軌-DM1雙-CX", "shortLabel": "DM1雙-CX", "tagId": "3A22A444", "revTagId": "44A4223A"}, "3A25D6E4": {"track": "101", "code": "012EDYA01", "desc": "新店101軌-DM1雙-AY", "shortLabel": "DM1雙-AY", "tagId": "3A25D6E4", "revTagId": "E4D6253A"}, "E4D6253A": {"track": "101", "code": "012EDYA01", "desc": "新店101軌-DM1雙-AY", "shortLabel": "DM1雙-AY", "tagId": "3A25D6E4", "revTagId": "E4D6253A"}, "3A3617D4": {"track": "101", "code": "012EDYB01", "desc": "新店101軌-DM1雙-BY", "shortLabel": "DM1雙-BY", "tagId": "3A3617D4", "revTagId": "D417363A"}, "D417363A": {"track": "101", "code": "012EDYB01", "desc": "新店101軌-DM1雙-BY", "shortLabel": "DM1雙-BY", "tagId": "3A3617D4", "revTagId": "D417363A"}, "3A1F6CB4": {"track": "101", "code": "012EDYC01", "desc": "新店101軌-DM1雙-CY", "shortLabel": "DM1雙-CY", "tagId": "3A1F6CB4", "revTagId": "B46C1F3A"}, "B46C1F3A": {"track": "101", "code": "012EDYC01", "desc": "新店101軌-DM1雙-CY", "shortLabel": "DM1雙-CY", "tagId": "3A1F6CB4", "revTagId": "B46C1F3A"}, "3A254934": {"track": "101", "code": "012EMXA01", "desc": "新店101軌-M2雙-AX", "shortLabel": "M2雙-AX", "tagId": "3A254934", "revTagId": "3449253A"}, "3449253A": {"track": "101", "code": "012EMXA01", "desc": "新店101軌-M2雙-AX", "shortLabel": "M2雙-AX", "tagId": "3A254934", "revTagId": "3449253A"}, "3A1ADB94": {"track": "101", "code": "012EMXB01", "desc": "新店101軌-M2雙-BX", "shortLabel": "M2雙-BX", "tagId": "3A1ADB94", "revTagId": "94DB1A3A"}, "94DB1A3A": {"track": "101", "code": "012EMXB01", "desc": "新店101軌-M2雙-BX", "shortLabel": "M2雙-BX", "tagId": "3A1ADB94", "revTagId": "94DB1A3A"}, "3A288CC4": {"track": "101", "code": "012EMXC01", "desc": "新店101軌-M2雙-CX", "shortLabel": "M2雙-CX", "tagId": "3A288CC4", "revTagId": "C48C283A"}, "C48C283A": {"track": "101", "code": "012EMXC01", "desc": "新店101軌-M2雙-CX", "shortLabel": "M2雙-CX", "tagId": "3A288CC4", "revTagId": "C48C283A"}, "3A2ADF04": {"track": "101", "code": "012EMYA01", "desc": "新店101軌-M2雙-AY", "shortLabel": "M2雙-AY", "tagId": "3A2ADF04", "revTagId": "04DF2A3A"}, "04DF2A3A": {"track": "101", "code": "012EMYA01", "desc": "新店101軌-M2雙-AY", "shortLabel": "M2雙-AY", "tagId": "3A2ADF04", "revTagId": "04DF2A3A"}, "3A248A54": {"track": "101", "code": "012EMYB01", "desc": "新店101軌-M2雙-BY", "shortLabel": "M2雙-BY", "tagId": "3A248A54", "revTagId": "548A243A"}, "548A243A": {"track": "101", "code": "012EMYB01", "desc": "新店101軌-M2雙-BY", "shortLabel": "M2雙-BY", "tagId": "3A248A54", "revTagId": "548A243A"}, "3A2E72A4": {"track": "101", "code": "012EMYC01", "desc": "新店101軌-M2雙-CY", "shortLabel": "M2雙-CY", "tagId": "3A2E72A4", "revTagId": "A4722E3A"}, "A4722E3A": {"track": "101", "code": "012EMYC01", "desc": "新店101軌-M2雙-CY", "shortLabel": "M2雙-CY", "tagId": "3A2E72A4", "revTagId": "A4722E3A"}, "3A1B91A4": {"track": "101", "code": "012ETXA01", "desc": "新店101軌-T雙-AX", "shortLabel": "T雙-AX", "tagId": "3A1B91A4", "revTagId": "A4911B3A"}, "A4911B3A": {"track": "101", "code": "012ETXA01", "desc": "新店101軌-T雙-AX", "shortLabel": "T雙-AX", "tagId": "3A1B91A4", "revTagId": "A4911B3A"}, "3A2C0894": {"track": "101", "code": "012ETXB01", "desc": "新店101軌-T雙-BX", "shortLabel": "T雙-BX", "tagId": "3A2C0894", "revTagId": "94082C3A"}, "94082C3A": {"track": "101", "code": "012ETXB01", "desc": "新店101軌-T雙-BX", "shortLabel": "T雙-BX", "tagId": "3A2C0894", "revTagId": "94082C3A"}, "3A2B9634": {"track": "101", "code": "012ETXC01", "desc": "新店101軌-T雙-CX", "shortLabel": "T雙-CX", "tagId": "3A2B9634", "revTagId": "34962B3A"}, "34962B3A": {"track": "101", "code": "012ETXC01", "desc": "新店101軌-T雙-CX", "shortLabel": "T雙-CX", "tagId": "3A2B9634", "revTagId": "34962B3A"}, "3A298FF4": {"track": "101", "code": "012ETYA01", "desc": "新店101軌-T雙-AY", "shortLabel": "T雙-AY", "tagId": "3A298FF4", "revTagId": "F48F293A"}, "F48F293A": {"track": "101", "code": "012ETYA01", "desc": "新店101軌-T雙-AY", "shortLabel": "T雙-AY", "tagId": "3A298FF4", "revTagId": "F48F293A"}, "3A383774": {"track": "101", "code": "012ETYB01", "desc": "新店101軌-T雙-BY", "shortLabel": "T雙-BY", "tagId": "3A383774", "revTagId": "7437383A"}, "7437383A": {"track": "101", "code": "012ETYB01", "desc": "新店101軌-T雙-BY", "shortLabel": "T雙-BY", "tagId": "3A383774", "revTagId": "7437383A"}, "3A214784": {"track": "101", "code": "012ETYC01", "desc": "新店101軌-T雙-CY", "shortLabel": "T雙-CY", "tagId": "3A214784", "revTagId": "8447213A"}, "8447213A": {"track": "101", "code": "012ETYC01", "desc": "新店101軌-T雙-CY", "shortLabel": "T雙-CY", "tagId": "3A214784", "revTagId": "8447213A"}, "3A357B14": {"track": "101", "code": "101X01", "desc": "新店101軌", "shortLabel": "軌道基準點", "tagId": "3A357B14", "revTagId": "147B353A"}, "147B353A": {"track": "101", "code": "101X01", "desc": "新店101軌", "shortLabel": "軌道基準點", "tagId": "3A357B14", "revTagId": "147B353A"}, "3A2240D4": {"track": "102", "code": "021EDXA01", "desc": "新店102軌-DM1單-AX", "shortLabel": "DM1單-AX", "tagId": "3A2240D4", "revTagId": "D440223A"}, "D440223A": {"track": "102", "code": "021EDXA01", "desc": "新店102軌-DM1單-AX", "shortLabel": "DM1單-AX", "tagId": "3A2240D4", "revTagId": "D440223A"}, "3A1D6794": {"track": "102", "code": "021EDXB01", "desc": "新店102軌-DM1單-BX", "shortLabel": "DM1單-BX", "tagId": "3A1D6794", "revTagId": "94671D3A"}, "94671D3A": {"track": "102", "code": "021EDXB01", "desc": "新店102軌-DM1單-BX", "shortLabel": "DM1單-BX", "tagId": "3A1D6794", "revTagId": "94671D3A"}, "3A289B84": {"track": "102", "code": "021EDXC01", "desc": "新店102軌-DM1單-CX", "shortLabel": "DM1單-CX", "tagId": "3A289B84", "revTagId": "849B283A"}, "849B283A": {"track": "102", "code": "021EDXC01", "desc": "新店102軌-DM1單-CX", "shortLabel": "DM1單-CX", "tagId": "3A289B84", "revTagId": "849B283A"}, "3A311D64": {"track": "102", "code": "021EDYA01", "desc": "新店102軌-DM1單-AY", "shortLabel": "DM1單-AY", "tagId": "3A311D64", "revTagId": "641D313A"}, "641D313A": {"track": "102", "code": "021EDYA01", "desc": "新店102軌-DM1單-AY", "shortLabel": "DM1單-AY", "tagId": "3A311D64", "revTagId": "641D313A"}, "3A222144": {"track": "102", "code": "021EDYB01", "desc": "新店102軌-DM1單-BY", "shortLabel": "DM1單-BY", "tagId": "3A222144", "revTagId": "4421223A"}, "4421223A": {"track": "102", "code": "021EDYB01", "desc": "新店102軌-DM1單-BY", "shortLabel": "DM1單-BY", "tagId": "3A222144", "revTagId": "4421223A"}, "3A37A554": {"track": "102", "code": "021EDYC01", "desc": "新店102軌-DM1單-CY", "shortLabel": "DM1單-CY", "tagId": "3A37A554", "revTagId": "54A5373A"}, "54A5373A": {"track": "102", "code": "021EDYC01", "desc": "新店102軌-DM1單-CY", "shortLabel": "DM1單-CY", "tagId": "3A37A554", "revTagId": "54A5373A"}, "3A330404": {"track": "102", "code": "021EMXA01", "desc": "新店102軌-M2單-AX", "shortLabel": "M2單-AX", "tagId": "3A330404", "revTagId": "0404333A"}, "0404333A": {"track": "102", "code": "021EMXA01", "desc": "新店102軌-M2單-AX", "shortLabel": "M2單-AX", "tagId": "3A330404", "revTagId": "0404333A"}, "3A1A0394": {"track": "102", "code": "021EMXB01", "desc": "新店102軌-M2單-BX", "shortLabel": "M2單-BX", "tagId": "3A1A0394", "revTagId": "94031A3A"}, "94031A3A": {"track": "102", "code": "021EMXB01", "desc": "新店102軌-M2單-BX", "shortLabel": "M2單-BX", "tagId": "3A1A0394", "revTagId": "94031A3A"}, "3A357AA4": {"track": "102", "code": "021EMXC01", "desc": "新店102軌-M2單-CX", "shortLabel": "M2單-CX", "tagId": "3A357AA4", "revTagId": "A47A353A"}, "A47A353A": {"track": "102", "code": "021EMXC01", "desc": "新店102軌-M2單-CX", "shortLabel": "M2單-CX", "tagId": "3A357AA4", "revTagId": "A47A353A"}, "3A178DA4": {"track": "102", "code": "021EMYA01", "desc": "新店102軌-M2單-AY", "shortLabel": "M2單-AY", "tagId": "3A178DA4", "revTagId": "A48D173A"}, "A48D173A": {"track": "102", "code": "021EMYA01", "desc": "新店102軌-M2單-AY", "shortLabel": "M2單-AY", "tagId": "3A178DA4", "revTagId": "A48D173A"}, "3A1A4274": {"track": "102", "code": "021EMYB01", "desc": "新店102軌-M2單-BY", "shortLabel": "M2單-BY", "tagId": "3A1A4274", "revTagId": "74421A3A"}, "74421A3A": {"track": "102", "code": "021EMYB01", "desc": "新店102軌-M2單-BY", "shortLabel": "M2單-BY", "tagId": "3A1A4274", "revTagId": "74421A3A"}, "3A191654": {"track": "102", "code": "021EMYC01", "desc": "新店102軌-M2單-CY", "shortLabel": "M2單-CY", "tagId": "3A191654", "revTagId": "5416193A"}, "5416193A": {"track": "102", "code": "021EMYC01", "desc": "新店102軌-M2單-CY", "shortLabel": "M2單-CY", "tagId": "3A191654", "revTagId": "5416193A"}, "3A316444": {"track": "102", "code": "021ETXA01", "desc": "新店102軌-T單-AX", "shortLabel": "T單-AX", "tagId": "3A316444", "revTagId": "4464313A"}, "4464313A": {"track": "102", "code": "021ETXA01", "desc": "新店102軌-T單-AX", "shortLabel": "T單-AX", "tagId": "3A316444", "revTagId": "4464313A"}, "3A2C3E64": {"track": "102", "code": "021ETXB01", "desc": "新店102軌-T單-BX", "shortLabel": "T單-BX", "tagId": "3A2C3E64", "revTagId": "643E2C3A"}, "643E2C3A": {"track": "102", "code": "021ETXB01", "desc": "新店102軌-T單-BX", "shortLabel": "T單-BX", "tagId": "3A2C3E64", "revTagId": "643E2C3A"}, "3A2DBDA4": {"track": "102", "code": "021ETXC01", "desc": "新店102軌-T單-CX", "shortLabel": "T單-CX", "tagId": "3A2DBDA4", "revTagId": "A4BD2D3A"}, "A4BD2D3A": {"track": "102", "code": "021ETXC01", "desc": "新店102軌-T單-CX", "shortLabel": "T單-CX", "tagId": "3A2DBDA4", "revTagId": "A4BD2D3A"}, "3A19CBB4": {"track": "102", "code": "021ETYA01", "desc": "新店102軌-T單-AY", "shortLabel": "T單-AY", "tagId": "3A19CBB4", "revTagId": "B4CB193A"}, "B4CB193A": {"track": "102", "code": "021ETYA01", "desc": "新店102軌-T單-AY", "shortLabel": "T單-AY", "tagId": "3A19CBB4", "revTagId": "B4CB193A"}, "3A1C41B4": {"track": "102", "code": "021ETYB01", "desc": "新店102軌-T單-BY", "shortLabel": "T單-BY", "tagId": "3A1C41B4", "revTagId": "B4411C3A"}, "B4411C3A": {"track": "102", "code": "021ETYB01", "desc": "新店102軌-T單-BY", "shortLabel": "T單-BY", "tagId": "3A1C41B4", "revTagId": "B4411C3A"}, "3A1ED854": {"track": "102", "code": "021ETYC01", "desc": "新店102軌-T單-CY", "shortLabel": "T單-CY", "tagId": "3A1ED854", "revTagId": "54D81E3A"}, "54D81E3A": {"track": "102", "code": "021ETYC01", "desc": "新店102軌-T單-CY", "shortLabel": "T單-CY", "tagId": "3A1ED854", "revTagId": "54D81E3A"}, "3A2E7414": {"track": "102", "code": "022EDXA01", "desc": "新店102軌-DM1雙-AX", "shortLabel": "DM1雙-AX", "tagId": "3A2E7414", "revTagId": "14742E3A"}, "14742E3A": {"track": "102", "code": "022EDXA01", "desc": "新店102軌-DM1雙-AX", "shortLabel": "DM1雙-AX", "tagId": "3A2E7414", "revTagId": "14742E3A"}, "3A196C64": {"track": "102", "code": "022EDXB01", "desc": "新店102軌-DM1雙-BX", "shortLabel": "DM1雙-BX", "tagId": "3A196C64", "revTagId": "646C193A"}, "646C193A": {"track": "102", "code": "022EDXB01", "desc": "新店102軌-DM1雙-BX", "shortLabel": "DM1雙-BX", "tagId": "3A196C64", "revTagId": "646C193A"}, "3A18A3D4": {"track": "102", "code": "022EDXC01", "desc": "新店102軌-DM1雙-CX", "shortLabel": "DM1雙-CX", "tagId": "3A18A3D4", "revTagId": "D4A3183A"}, "D4A3183A": {"track": "102", "code": "022EDXC01", "desc": "新店102軌-DM1雙-CX", "shortLabel": "DM1雙-CX", "tagId": "3A18A3D4", "revTagId": "D4A3183A"}, "3A209D44": {"track": "102", "code": "022EDYA01", "desc": "新店102軌-DM1雙-AY", "shortLabel": "DM1雙-AY", "tagId": "3A209D44", "revTagId": "449D203A"}, "449D203A": {"track": "102", "code": "022EDYA01", "desc": "新店102軌-DM1雙-AY", "shortLabel": "DM1雙-AY", "tagId": "3A209D44", "revTagId": "449D203A"}, "3A293A24": {"track": "102", "code": "022EDYB01", "desc": "新店102軌-DM1雙-BY", "shortLabel": "DM1雙-BY", "tagId": "3A293A24", "revTagId": "243A293A"}, "243A293A": {"track": "102", "code": "022EDYB01", "desc": "新店102軌-DM1雙-BY", "shortLabel": "DM1雙-BY", "tagId": "3A293A24", "revTagId": "243A293A"}, "3A2C3604": {"track": "102", "code": "022EDYC01", "desc": "新店102軌-DM1雙-CY", "shortLabel": "DM1雙-CY", "tagId": "3A2C3604", "revTagId": "04362C3A"}, "04362C3A": {"track": "102", "code": "022EDYC01", "desc": "新店102軌-DM1雙-CY", "shortLabel": "DM1雙-CY", "tagId": "3A2C3604", "revTagId": "04362C3A"}, "3A21CC24": {"track": "102", "code": "022EMXA01", "desc": "新店102軌-M2雙-AX", "shortLabel": "M2雙-AX", "tagId": "3A21CC24", "revTagId": "24CC213A"}, "24CC213A": {"track": "102", "code": "022EMXA01", "desc": "新店102軌-M2雙-AX", "shortLabel": "M2雙-AX", "tagId": "3A21CC24", "revTagId": "24CC213A"}, "3A1B1214": {"track": "102", "code": "022EMXB01", "desc": "新店102軌-M2雙-BX", "shortLabel": "M2雙-BX", "tagId": "3A1B1214", "revTagId": "14121B3A"}, "14121B3A": {"track": "102", "code": "022EMXB01", "desc": "新店102軌-M2雙-BX", "shortLabel": "M2雙-BX", "tagId": "3A1B1214", "revTagId": "14121B3A"}, "3A17BCD4": {"track": "102", "code": "022EMXC01", "desc": "新店102軌-M2雙-CX", "shortLabel": "M2雙-CX", "tagId": "3A17BCD4", "revTagId": "D4BC173A"}, "D4BC173A": {"track": "102", "code": "022EMXC01", "desc": "新店102軌-M2雙-CX", "shortLabel": "M2雙-CX", "tagId": "3A17BCD4", "revTagId": "D4BC173A"}, "3A1BBEF4": {"track": "102", "code": "022EMYA01", "desc": "新店102軌-M2雙-AY", "shortLabel": "M2雙-AY", "tagId": "3A1BBEF4", "revTagId": "F4BE1B3A"}, "F4BE1B3A": {"track": "102", "code": "022EMYA01", "desc": "新店102軌-M2雙-AY", "shortLabel": "M2雙-AY", "tagId": "3A1BBEF4", "revTagId": "F4BE1B3A"}, "3A2C3B74": {"track": "102", "code": "022EMYB01", "desc": "新店102軌-M2雙-BY", "shortLabel": "M2雙-BY", "tagId": "3A2C3B74", "revTagId": "743B2C3A"}, "743B2C3A": {"track": "102", "code": "022EMYB01", "desc": "新店102軌-M2雙-BY", "shortLabel": "M2雙-BY", "tagId": "3A2C3B74", "revTagId": "743B2C3A"}, "3A29EE94": {"track": "102", "code": "022EMYC01", "desc": "新店102軌-M2雙-CY", "shortLabel": "M2雙-CY", "tagId": "3A29EE94", "revTagId": "94EE293A"}, "94EE293A": {"track": "102", "code": "022EMYC01", "desc": "新店102軌-M2雙-CY", "shortLabel": "M2雙-CY", "tagId": "3A29EE94", "revTagId": "94EE293A"}, "3A27B764": {"track": "102", "code": "022ETXA01", "desc": "新店102軌-T雙-AX", "shortLabel": "T雙-AX", "tagId": "3A27B764", "revTagId": "64B7273A"}, "64B7273A": {"track": "102", "code": "022ETXA01", "desc": "新店102軌-T雙-AX", "shortLabel": "T雙-AX", "tagId": "3A27B764", "revTagId": "64B7273A"}, "3A2334A4": {"track": "102", "code": "022ETXB01", "desc": "新店102軌-T雙-BX", "shortLabel": "T雙-BX", "tagId": "3A2334A4", "revTagId": "A434233A"}, "A434233A": {"track": "102", "code": "022ETXB01", "desc": "新店102軌-T雙-BX", "shortLabel": "T雙-BX", "tagId": "3A2334A4", "revTagId": "A434233A"}, "3A2976F4": {"track": "102", "code": "022ETXC01", "desc": "新店102軌-T雙-CX", "shortLabel": "T雙-CX", "tagId": "3A2976F4", "revTagId": "F476293A"}, "F476293A": {"track": "102", "code": "022ETXC01", "desc": "新店102軌-T雙-CX", "shortLabel": "T雙-CX", "tagId": "3A2976F4", "revTagId": "F476293A"}, "3A2CBF34": {"track": "102", "code": "022ETYA01", "desc": "新店102軌-T雙-AY", "shortLabel": "T雙-AY", "tagId": "3A2CBF34", "revTagId": "34BF2C3A"}, "34BF2C3A": {"track": "102", "code": "022ETYA01", "desc": "新店102軌-T雙-AY", "shortLabel": "T雙-AY", "tagId": "3A2CBF34", "revTagId": "34BF2C3A"}, "3A2341E4": {"track": "102", "code": "022ETYB01", "desc": "新店102軌-T雙-BY", "shortLabel": "T雙-BY", "tagId": "3A2341E4", "revTagId": "E441233A"}, "E441233A": {"track": "102", "code": "022ETYB01", "desc": "新店102軌-T雙-BY", "shortLabel": "T雙-BY", "tagId": "3A2341E4", "revTagId": "E441233A"}, "3A1A7604": {"track": "102", "code": "022ETYC01", "desc": "新店102軌-T雙-CY", "shortLabel": "T雙-CY", "tagId": "3A1A7604", "revTagId": "04761A3A"}, "04761A3A": {"track": "102", "code": "022ETYC01", "desc": "新店102軌-T雙-CY", "shortLabel": "T雙-CY", "tagId": "3A1A7604", "revTagId": "04761A3A"}, "3A1EF124": {"track": "102", "code": "102X01", "desc": "新店102軌", "shortLabel": "軌道基準點", "tagId": "3A1EF124", "revTagId": "24F11E3A"}, "24F11E3A": {"track": "102", "code": "102X01", "desc": "新店102軌", "shortLabel": "軌道基準點", "tagId": "3A1EF124", "revTagId": "24F11E3A"}, "3A377DF4": {"track": "103", "code": "031EDXA01", "desc": "新店103軌-DM1單-AX", "shortLabel": "DM1單-AX", "tagId": "3A377DF4", "revTagId": "F47D373A"}, "F47D373A": {"track": "103", "code": "031EDXA01", "desc": "新店103軌-DM1單-AX", "shortLabel": "DM1單-AX", "tagId": "3A377DF4", "revTagId": "F47D373A"}, "3A1A6B04": {"track": "103", "code": "031EDXB01", "desc": "新店103軌-DM1單-BX", "shortLabel": "DM1單-BX", "tagId": "3A1A6B04", "revTagId": "046B1A3A"}, "046B1A3A": {"track": "103", "code": "031EDXB01", "desc": "新店103軌-DM1單-BX", "shortLabel": "DM1單-BX", "tagId": "3A1A6B04", "revTagId": "046B1A3A"}, "3A2D3A64": {"track": "103", "code": "031EDXC01", "desc": "新店103軌-DM1單-CX", "shortLabel": "DM1單-CX", "tagId": "3A2D3A64", "revTagId": "643A2D3A"}, "643A2D3A": {"track": "103", "code": "031EDXC01", "desc": "新店103軌-DM1單-CX", "shortLabel": "DM1單-CX", "tagId": "3A2D3A64", "revTagId": "643A2D3A"}, "3A2D8C24": {"track": "103", "code": "031EDYA01", "desc": "新店103軌-DM1單-AY", "shortLabel": "DM1單-AY", "tagId": "3A2D8C24", "revTagId": "248C2D3A"}, "248C2D3A": {"track": "103", "code": "031EDYA01", "desc": "新店103軌-DM1單-AY", "shortLabel": "DM1單-AY", "tagId": "3A2D8C24", "revTagId": "248C2D3A"}, "3A2AACD4": {"track": "103", "code": "031EDYB01", "desc": "新店103軌-DM1單-BY", "shortLabel": "DM1單-BY", "tagId": "3A2AACD4", "revTagId": "D4AC2A3A"}, "D4AC2A3A": {"track": "103", "code": "031EDYB01", "desc": "新店103軌-DM1單-BY", "shortLabel": "DM1單-BY", "tagId": "3A2AACD4", "revTagId": "D4AC2A3A"}, "3A2BA024": {"track": "103", "code": "031EDYC01", "desc": "新店103軌-DM1單-CY", "shortLabel": "DM1單-CY", "tagId": "3A2BA024", "revTagId": "24A02B3A"}, "24A02B3A": {"track": "103", "code": "031EDYC01", "desc": "新店103軌-DM1單-CY", "shortLabel": "DM1單-CY", "tagId": "3A2BA024", "revTagId": "24A02B3A"}, "3A26AC44": {"track": "103", "code": "031EMXA01", "desc": "新店103軌-M2單-AX", "shortLabel": "M2單-AX", "tagId": "3A26AC44", "revTagId": "44AC263A"}, "44AC263A": {"track": "103", "code": "031EMXA01", "desc": "新店103軌-M2單-AX", "shortLabel": "M2單-AX", "tagId": "3A26AC44", "revTagId": "44AC263A"}, "3A3713A4": {"track": "103", "code": "031EMXB01", "desc": "新店103軌-M2單-BX", "shortLabel": "M2單-BX", "tagId": "3A3713A4", "revTagId": "A413373A"}, "A413373A": {"track": "103", "code": "031EMXB01", "desc": "新店103軌-M2單-BX", "shortLabel": "M2單-BX", "tagId": "3A3713A4", "revTagId": "A413373A"}, "3A2F0D54": {"track": "103", "code": "031EMXC01", "desc": "新店103軌-M2單-CX", "shortLabel": "M2單-CX", "tagId": "3A2F0D54", "revTagId": "540D2F3A"}, "540D2F3A": {"track": "103", "code": "031EMXC01", "desc": "新店103軌-M2單-CX", "shortLabel": "M2單-CX", "tagId": "3A2F0D54", "revTagId": "540D2F3A"}, "3A23AB44": {"track": "103", "code": "031EMYA01", "desc": "新店103軌-M2單-AY", "shortLabel": "M2單-AY", "tagId": "3A23AB44", "revTagId": "44AB233A"}, "44AB233A": {"track": "103", "code": "031EMYA01", "desc": "新店103軌-M2單-AY", "shortLabel": "M2單-AY", "tagId": "3A23AB44", "revTagId": "44AB233A"}, "3A3845F4": {"track": "103", "code": "031EMYB01", "desc": "新店103軌-M2單-BY", "shortLabel": "M2單-BY", "tagId": "3A3845F4", "revTagId": "F445383A"}, "F445383A": {"track": "103", "code": "031EMYB01", "desc": "新店103軌-M2單-BY", "shortLabel": "M2單-BY", "tagId": "3A3845F4", "revTagId": "F445383A"}, "3A2D3B44": {"track": "103", "code": "031EMYC01", "desc": "新店103軌-M2單-CY", "shortLabel": "M2單-CY", "tagId": "3A2D3B44", "revTagId": "443B2D3A"}, "443B2D3A": {"track": "103", "code": "031EMYC01", "desc": "新店103軌-M2單-CY", "shortLabel": "M2單-CY", "tagId": "3A2D3B44", "revTagId": "443B2D3A"}, "3A1CF014": {"track": "103", "code": "031ETXA01", "desc": "新店103軌-T單-AX", "shortLabel": "T單-AX", "tagId": "3A1CF014", "revTagId": "14F01C3A"}, "14F01C3A": {"track": "103", "code": "031ETXA01", "desc": "新店103軌-T單-AX", "shortLabel": "T單-AX", "tagId": "3A1CF014", "revTagId": "14F01C3A"}, "3A26AE44": {"track": "103", "code": "031ETXB01", "desc": "新店103軌-T單-BX", "shortLabel": "T單-BX", "tagId": "3A26AE44", "revTagId": "44AE263A"}, "44AE263A": {"track": "103", "code": "031ETXB01", "desc": "新店103軌-T單-BX", "shortLabel": "T單-BX", "tagId": "3A26AE44", "revTagId": "44AE263A"}, "3A204234": {"track": "103", "code": "031ETXC01", "desc": "新店103軌-T單-CX", "shortLabel": "T單-CX", "tagId": "3A204234", "revTagId": "3442203A"}, "3442203A": {"track": "103", "code": "031ETXC01", "desc": "新店103軌-T單-CX", "shortLabel": "T單-CX", "tagId": "3A204234", "revTagId": "3442203A"}, "3A22F324": {"track": "103", "code": "031ETYA01", "desc": "新店103軌-T單-AY", "shortLabel": "T單-AY", "tagId": "3A22F324", "revTagId": "24F3223A"}, "24F3223A": {"track": "103", "code": "031ETYA01", "desc": "新店103軌-T單-AY", "shortLabel": "T單-AY", "tagId": "3A22F324", "revTagId": "24F3223A"}, "3A29EF14": {"track": "103", "code": "031ETYB01", "desc": "新店103軌-T單-BY", "shortLabel": "T單-BY", "tagId": "3A29EF14", "revTagId": "14EF293A"}, "14EF293A": {"track": "103", "code": "031ETYB01", "desc": "新店103軌-T單-BY", "shortLabel": "T單-BY", "tagId": "3A29EF14", "revTagId": "14EF293A"}, "3A1DE5F4": {"track": "103", "code": "031ETYC01", "desc": "新店103軌-T單-CY", "shortLabel": "T單-CY", "tagId": "3A1DE5F4", "revTagId": "F4E51D3A"}, "F4E51D3A": {"track": "103", "code": "031ETYC01", "desc": "新店103軌-T單-CY", "shortLabel": "T單-CY", "tagId": "3A1DE5F4", "revTagId": "F4E51D3A"}, "3A1CAB34": {"track": "103", "code": "032EDXA01", "desc": "新店103軌-DM1雙-AX", "shortLabel": "DM1雙-AX", "tagId": "3A1CAB34", "revTagId": "34AB1C3A"}, "34AB1C3A": {"track": "103", "code": "032EDXA01", "desc": "新店103軌-DM1雙-AX", "shortLabel": "DM1雙-AX", "tagId": "3A1CAB34", "revTagId": "34AB1C3A"}, "3A221B64": {"track": "103", "code": "032EDXB01", "desc": "新店103軌-DM1雙-BX", "shortLabel": "DM1雙-BX", "tagId": "3A221B64", "revTagId": "641B223A"}, "641B223A": {"track": "103", "code": "032EDXB01", "desc": "新店103軌-DM1雙-BX", "shortLabel": "DM1雙-BX", "tagId": "3A221B64", "revTagId": "641B223A"}, "3A170CD4": {"track": "103", "code": "032EDXC01", "desc": "新店103軌-DM1雙-CX", "shortLabel": "DM1雙-CX", "tagId": "3A170CD4", "revTagId": "D40C173A"}, "D40C173A": {"track": "103", "code": "032EDXC01", "desc": "新店103軌-DM1雙-CX", "shortLabel": "DM1雙-CX", "tagId": "3A170CD4", "revTagId": "D40C173A"}, "3A2160F4": {"track": "103", "code": "032EDYA01", "desc": "新店103軌-DM1雙-AY", "shortLabel": "DM1雙-AY", "tagId": "3A2160F4", "revTagId": "F460213A"}, "F460213A": {"track": "103", "code": "032EDYA01", "desc": "新店103軌-DM1雙-AY", "shortLabel": "DM1雙-AY", "tagId": "3A2160F4", "revTagId": "F460213A"}, "3A1B2BA4": {"track": "103", "code": "032EDYB01", "desc": "新店103軌-DM1雙-BY", "shortLabel": "DM1雙-BY", "tagId": "3A1B2BA4", "revTagId": "A42B1B3A"}, "A42B1B3A": {"track": "103", "code": "032EDYB01", "desc": "新店103軌-DM1雙-BY", "shortLabel": "DM1雙-BY", "tagId": "3A1B2BA4", "revTagId": "A42B1B3A"}, "3A25CA24": {"track": "103", "code": "032EDYC01", "desc": "新店103軌-DM1雙-CY", "shortLabel": "DM1雙-CY", "tagId": "3A25CA24", "revTagId": "24CA253A"}, "24CA253A": {"track": "103", "code": "032EDYC01", "desc": "新店103軌-DM1雙-CY", "shortLabel": "DM1雙-CY", "tagId": "3A25CA24", "revTagId": "24CA253A"}, "3A1F7734": {"track": "103", "code": "032EMXA01", "desc": "新店103軌-M2雙-AX", "shortLabel": "M2雙-AX", "tagId": "3A1F7734", "revTagId": "34771F3A"}, "34771F3A": {"track": "103", "code": "032EMXA01", "desc": "新店103軌-M2雙-AX", "shortLabel": "M2雙-AX", "tagId": "3A1F7734", "revTagId": "34771F3A"}, "3A273344": {"track": "103", "code": "032EMXB01", "desc": "新店103軌-M2雙-BX", "shortLabel": "M2雙-BX", "tagId": "3A273344", "revTagId": "4433273A"}, "4433273A": {"track": "103", "code": "032EMXB01", "desc": "新店103軌-M2雙-BX", "shortLabel": "M2雙-BX", "tagId": "3A273344", "revTagId": "4433273A"}, "3A25AEB4": {"track": "103", "code": "032EMXC01", "desc": "新店103軌-M2雙-CX", "shortLabel": "M2雙-CX", "tagId": "3A25AEB4", "revTagId": "B4AE253A"}, "B4AE253A": {"track": "103", "code": "032EMXC01", "desc": "新店103軌-M2雙-CX", "shortLabel": "M2雙-CX", "tagId": "3A25AEB4", "revTagId": "B4AE253A"}, "3A2E6634": {"track": "103", "code": "032EMYA01", "desc": "新店103軌-M2雙-AY", "shortLabel": "M2雙-AY", "tagId": "3A2E6634", "revTagId": "34662E3A"}, "34662E3A": {"track": "103", "code": "032EMYA01", "desc": "新店103軌-M2雙-AY", "shortLabel": "M2雙-AY", "tagId": "3A2E6634", "revTagId": "34662E3A"}, "3A32ADF4": {"track": "103", "code": "032EMYB01", "desc": "新店103軌-M2雙-BY", "shortLabel": "M2雙-BY", "tagId": "3A32ADF4", "revTagId": "F4AD323A"}, "F4AD323A": {"track": "103", "code": "032EMYB01", "desc": "新店103軌-M2雙-BY", "shortLabel": "M2雙-BY", "tagId": "3A32ADF4", "revTagId": "F4AD323A"}, "3A2FA994": {"track": "103", "code": "032EMYC01", "desc": "新店103軌-M2雙-CY", "shortLabel": "M2雙-CY", "tagId": "3A2FA994", "revTagId": "94A92F3A"}, "94A92F3A": {"track": "103", "code": "032EMYC01", "desc": "新店103軌-M2雙-CY", "shortLabel": "M2雙-CY", "tagId": "3A2FA994", "revTagId": "94A92F3A"}, "3A36D3E4": {"track": "103", "code": "032ETXA01", "desc": "新店103軌-T雙-AX", "shortLabel": "T雙-AX", "tagId": "3A36D3E4", "revTagId": "E4D3363A"}, "E4D3363A": {"track": "103", "code": "032ETXA01", "desc": "新店103軌-T雙-AX", "shortLabel": "T雙-AX", "tagId": "3A36D3E4", "revTagId": "E4D3363A"}, "3A2ED8A4": {"track": "103", "code": "032ETXB01", "desc": "新店103軌-T雙-BX", "shortLabel": "T雙-BX", "tagId": "3A2ED8A4", "revTagId": "A4D82E3A"}, "A4D82E3A": {"track": "103", "code": "032ETXB01", "desc": "新店103軌-T雙-BX", "shortLabel": "T雙-BX", "tagId": "3A2ED8A4", "revTagId": "A4D82E3A"}, "3A28CF34": {"track": "103", "code": "032ETXC01", "desc": "新店103軌-T雙-CX", "shortLabel": "T雙-CX", "tagId": "3A28CF34", "revTagId": "34CF283A"}, "34CF283A": {"track": "103", "code": "032ETXC01", "desc": "新店103軌-T雙-CX", "shortLabel": "T雙-CX", "tagId": "3A28CF34", "revTagId": "34CF283A"}, "3A1F4594": {"track": "103", "code": "032ETYA01", "desc": "新店103軌-T雙-AY", "shortLabel": "T雙-AY", "tagId": "3A1F4594", "revTagId": "94451F3A"}, "94451F3A": {"track": "103", "code": "032ETYA01", "desc": "新店103軌-T雙-AY", "shortLabel": "T雙-AY", "tagId": "3A1F4594", "revTagId": "94451F3A"}, "3A19AA64": {"track": "103", "code": "032ETYB01", "desc": "新店103軌-T雙-BY", "shortLabel": "T雙-BY", "tagId": "3A19AA64", "revTagId": "64AA193A"}, "64AA193A": {"track": "103", "code": "032ETYB01", "desc": "新店103軌-T雙-BY", "shortLabel": "T雙-BY", "tagId": "3A19AA64", "revTagId": "64AA193A"}, "3A2CC304": {"track": "103", "code": "032ETYC01", "desc": "新店103軌-T雙-CY", "shortLabel": "T雙-CY", "tagId": "3A2CC304", "revTagId": "04C32C3A"}, "04C32C3A": {"track": "103", "code": "032ETYC01", "desc": "新店103軌-T雙-CY", "shortLabel": "T雙-CY", "tagId": "3A2CC304", "revTagId": "04C32C3A"}, "3A317284": {"track": "103", "code": "103X01", "desc": "新店103軌", "shortLabel": "軌道基準點", "tagId": "3A317284", "revTagId": "8472313A"}, "8472313A": {"track": "103", "code": "103X01", "desc": "新店103軌", "shortLabel": "軌道基準點", "tagId": "3A317284", "revTagId": "8472313A"}, "3A2E3B14": {"track": "104", "code": "041EDXA01", "desc": "新店104軌-頂升(DM1單-A)", "shortLabel": "頂升(DM1單-A)", "tagId": "3A2E3B14", "revTagId": "143B2E3A"}, "143B2E3A": {"track": "104", "code": "041EDXA01", "desc": "新店104軌-頂升(DM1單-A)", "shortLabel": "頂升(DM1單-A)", "tagId": "3A2E3B14", "revTagId": "143B2E3A"}, "3A215044": {"track": "104", "code": "041EDXB01", "desc": "新店104軌-頂升(DM1單-B)", "shortLabel": "頂升(DM1單-B)", "tagId": "3A215044", "revTagId": "4450213A"}, "4450213A": {"track": "104", "code": "041EDXB01", "desc": "新店104軌-頂升(DM1單-B)", "shortLabel": "頂升(DM1單-B)", "tagId": "3A215044", "revTagId": "4450213A"}, "3A1C3614": {"track": "104", "code": "041EMXA01", "desc": "新店104軌-頂升(M2單-A)", "shortLabel": "頂升(M2單-A)", "tagId": "3A1C3614", "revTagId": "14361C3A"}, "14361C3A": {"track": "104", "code": "041EMXA01", "desc": "新店104軌-頂升(M2單-A)", "shortLabel": "頂升(M2單-A)", "tagId": "3A1C3614", "revTagId": "14361C3A"}, "3A29A694": {"track": "104", "code": "041EMXB01", "desc": "新店104軌-頂升(M2單-B)", "shortLabel": "頂升(M2單-B)", "tagId": "3A29A694", "revTagId": "94A6293A"}, "94A6293A": {"track": "104", "code": "041EMXB01", "desc": "新店104軌-頂升(M2單-B)", "shortLabel": "頂升(M2單-B)", "tagId": "3A29A694", "revTagId": "94A6293A"}, "3A2035A4": {"track": "104", "code": "041ETXA01", "desc": "新店104軌-頂升(T單-A)", "shortLabel": "頂升(T單-A)", "tagId": "3A2035A4", "revTagId": "A435203A"}, "A435203A": {"track": "104", "code": "041ETXA01", "desc": "新店104軌-頂升(T單-A)", "shortLabel": "頂升(T單-A)", "tagId": "3A2035A4", "revTagId": "A435203A"}, "3A1AD214": {"track": "104", "code": "041ETXB01", "desc": "新店104軌-頂升(T單-B)", "shortLabel": "頂升(T單-B)", "tagId": "3A1AD214", "revTagId": "14D21A3A"}, "14D21A3A": {"track": "104", "code": "041ETXB01", "desc": "新店104軌-頂升(T單-B)", "shortLabel": "頂升(T單-B)", "tagId": "3A1AD214", "revTagId": "14D21A3A"}}};
+const EMBEDDED_APK_ZIP_B64 = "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AQIUAxQAAAAIANkci12exRPd3wEAAGMDAAAQAAAAAAAAAAAAAACAAW4KAABhcHAvYnVpbGQuZ3JhZGxlUEsBAhQDFAAAAAgA2RyLXTam75zkAwAApAkAACAAAAAAAAAAAAAAAIABewwAAGFwcC9zcmMvbWFpbi9BbmRyb2lkTWFuaWZlc3QueG1sUEsBAhQDFAAAAAgA2RyLXRw1bzAIAQAA7QEAAC0AAAAAAAAAAAAAAIABnRAAAGFwcC9zcmMvbWFpbi9yZXMveG1sL2FjY2Vzc2liaWxpdHlfY29uZmlnLnhtbFBLAQIUAxQAAAAIANkci1268GXhugAAAMAAAAAjAAAAAAAAAAAAAACAAfARAABhcHAvc3JjL21haW4vcmVzL3ZhbHVlcy9zdHJpbmdzLnhtbFBLAQIUAxQAAAAIANkci11XYlbuRQQAAKAJAAA+AAAAAAAAAAAAAACAAesSAABhcHAvc3JjL21haW4vamF2YS9jb20vcmFpbHdheS94aW5kaWFuL25mY3N5bmMvU2V0dXBBY3Rpdml0eS5rdFBLAQIUAxQAAAAIANkci12PhsekfwgAACodAABDAAAAAAAAAAAAAACAAYwXAABhcHAvc3JjL21haW4vamF2YS9jb20vcmFpbHdheS94aW5kaWFuL25mY3N5bmMvT2ZmbGluZVN5bmNNYW5hZ2VyLmt0UEsBAhQDFAAAAAgA2RyLXc5LrC4EBAAAMQsAAEsAAAAAAAAAAAAAAIABbCAAAGFwcC9zcmMvbWFpbi9qYXZhL2NvbS9yYWlsd2F5L3hpbmRpYW4vbmZjc3luYy9JbnNwZWN0aW9uQ29tcGFuaW9uU2VydmljZS5rdFBLAQIUAxQAAAAIANkci10uUSic2QEAAL4DAABKAAAAAAAAAAAAAACAAdkkAABhcHAvc3JjL21haW4vamF2YS9jb20vcmFpbHdheS94aW5kaWFuL25mY3N5bmMvU2lsZW50TmZjRGlzcGF0Y2hBY3Rpdml0eS5rdFBLAQIUAxQAAAAIANkci1217Nx0iRYAACsZAQAoAAAAAAAAAAAAAACAARonAABhcHAvc3JjL21haW4vYXNzZXRzL3hpbmRpYW5fdGFnX21hcC5qc29uUEsFBgAAAAAOAA4AuQQAAOk9AAAAAA==";
+const trackStates = {};
+const historyRecords = [];
+const processedEventUuids = new Set();
+
+let isPhoneOnline = true;
+const OFFLINE_STORAGE_KEY = 'xindian_apk_offline_queue_v2';
+const CLOUD_URL_KEY = 'xindian_firebase_db_url';
+let offlineQueue = [];
+let cloudEventSource = null;
+
+function downloadEmbeddedApkZip() {
+  const byteChars = atob(EMBEDDED_APK_ZIP_B64);
+  const byteNumbers = new Array(byteChars.length);
+  for (let i = 0; i < byteChars.length; i++) {
+    byteNumbers[i] = byteChars.charCodeAt(i);
+  }
+  const byteArray = new Uint8Array(byteNumbers);
+  const blob = new Blob([byteArray], { type: 'application/zip' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'xindian_apk_gradle_autobuild_project.zip';
+  a.click();
+}
+
+function openCloudModal() {
+  document.getElementById('firebaseUrlInput').value = localStorage.getItem(CLOUD_URL_KEY) || '';
+  document.getElementById('cloudModal').classList.add('open');
+}
+function closeCloudModal() {
+  document.getElementById('cloudModal').classList.remove('open');
+}
+function saveAndConnectCloud() {
+  const url = document.getElementById('firebaseUrlInput').value.trim().replace(/\/$/, '');
+  localStorage.setItem(CLOUD_URL_KEY, url);
+  closeCloudModal();
+  startCloudLiveStream(url);
+}
+
+function startCloudLiveStream(baseUrl) {
+  if (cloudEventSource) {
+    cloudEventSource.close();
+    cloudEventSource = null;
+  }
+  const badge = document.getElementById('connBadge');
+  if (!baseUrl) {
+    badge.textContent = '本機展示模式（支援無訊號暫存＆補傳）';
+    badge.classList.remove('live');
+    return;
+  }
+  try {
+    // 使用 Firebase 原生 Server-Sent Events (SSE) 即時串流接收 APK 批次封包
+    cloudEventSource = new EventSource(`${baseUrl}/batch_events.json`);
+    badge.textContent = '🟢 已連線實機雲端同步中';
+    badge.classList.add('live');
+    appendLog(`[雲端連線] 🟢 已啟動實機即時監聽：${baseUrl}`, 'log-ok');
+
+    cloudEventSource.addEventListener('put', (e) => {
+      try {
+        const msg = JSON.parse(e.data);
+        if (!msg || !msg.data) return;
+        // 處理初始載入或單筆新增之 batch payload
+        const payloads = msg.path === '/' ? Object.values(msg.data) : [msg.data];
+        payloads.forEach(batch => {
+          if (batch && Array.isArray(batch.records)) {
+            const isOfflineBatch = batch.records.length > 1;
+            const converted = [];
+            batch.records.forEach(r => {
+              if (r.eventUuid && processedEventUuids.has(r.eventUuid)) return;
+              if (r.eventUuid) processedEventUuids.add(r.eventUuid);
+              const pt = DEPOT_DATA.tagLookup[(r.tagId || '').toUpperCase()];
+              const tapDate = r.tappedAt ? new Date(r.tappedAt) : new Date();
+              converted.push({
+                eventId: r.eventUuid || String(Date.now()),
+                rawTag: r.tagId || '',
+                deviceId: r.device || '公務機',
+                tapTimeStr: tapDate.toLocaleTimeString('zh-TW', { hour12: false }),
+                tapIso: tapDate.toISOString(),
+                track: r.track,
+                code: r.code,
+                shortLabel: pt ? pt.shortLabel : r.desc,
+                desc: r.desc
+              });
+            });
+            if (converted.length > 0) {
+              deliverBatchToDispatchServer(converted, isOfflineBatch);
+            }
+          }
+        });
+      } catch (err) {}
+    });
+  } catch (err) {
+    appendLog(`[雲端錯誤] 無法連線至網址，請確認格式是否正確`, 'log-err');
+  }
+}
+
+function loadOfflineQueueFromDisk() {
+  try {
+    const raw = localStorage.getItem(OFFLINE_STORAGE_KEY);
+    offlineQueue = raw ? JSON.parse(raw) : [];
+  } catch (e) {
+    offlineQueue = [];
+  }
+}
+
+function saveOfflineQueueToDisk() {
+  try {
+    localStorage.setItem(OFFLINE_STORAGE_KEY, JSON.stringify(offlineQueue));
+  } catch (e) {}
+}
+
+function initStates() {
+  Object.keys(DEPOT_DATA.tracks).forEach(t => {
+    trackStates[t] = {
+      status: 'idle',
+      device: '-',
+      startTime: null,
+      doneTime: null,
+      lastSyncMode: '待機',
+      scannedCodes: [],
+      scannedDetails: []
+    };
+  });
+}
+
+function normalizeTag(raw) {
+  return (raw || '').replace(/[^0-9a-fA-F]/g, '').toUpperCase();
+}
+
+function playBeep(freq = 880, duration = 0.12) {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.value = freq;
+    gain.gain.value = 0.12;
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + duration);
+  } catch(e) {}
+}
+
+function onPhoneTapCard(rawTagId, deviceId) {
+  const cleanTag = normalizeTag(rawTagId);
+  const tapTimeStr = new Date().toLocaleTimeString('zh-TW', { hour12: false });
+  const tapIso = new Date().toISOString();
+  const point = DEPOT_DATA.tagLookup[cleanTag];
+
+  if (!point) {
+    appendLog(`[${tapTimeStr}] ❌ 未知卡號 ${cleanTag}`, 'log-err');
+    return;
+  }
+
+  const eventPacket = {
+    eventId: `${Date.now()}_${Math.random().toString(36).slice(2,6)}`,
+    rawTag: cleanTag,
+    deviceId: deviceId,
+    tapTimeStr: tapTimeStr,
+    tapIso: tapIso,
+    track: point.track,
+    code: point.code,
+    shortLabel: point.shortLabel,
+    desc: point.desc
+  };
+
+  if (!isPhoneOnline) {
+    const alreadyQueued = offlineQueue.some(q => q.code === point.code && q.track === point.track);
+    if (alreadyQueued) {
+      appendLog(`[${tapTimeStr}] 📴 無訊號（本地已存過 ${point.track}軌 ${point.shortLabel}，略過重複）`, 'log-dup');
+      return;
+    }
+    offlineQueue.push(eventPacket);
+    saveOfflineQueueToDisk();
+    appendLog(`[${tapTimeStr}] 📴 車下無訊號！已保留於手機佇列 (第 ${offlineQueue.length} 筆)：${point.track}軌 [${point.shortLabel}]`, 'log-dup');
+    playBeep(520, 0.09);
+    renderNetworkQueueUI();
+    renderPointButtons();
+    return;
+  }
+
+  deliverBatchToDispatchServer([eventPacket], false);
+}
+
+function deliverBatchToDispatchServer(packets, isBatchSync = false) {
+  const recvTimeStr = new Date().toLocaleTimeString('zh-TW', { hour12: false });
+  if (isBatchSync && packets.length > 0) {
+    appendLog(`[${recvTimeStr}] 🚀 訊號恢復！公務機自動一次打包補傳 ${packets.length} 筆離線紀錄...`, 'log-sync');
+  }
+
+  packets.forEach(pkt => {
+    const t = pkt.track;
+    const meta = DEPOT_DATA.tracks[t];
+    const st = trackStates[t];
+
+    if (st.status === 'idle') {
+      st.status = 'active';
+      st.device = pkt.deviceId;
+      st.startTime = pkt.tapTimeStr;
+    }
+
+    if (st.scannedCodes.includes(pkt.code)) {
+      appendLog(`[${recvTimeStr}] ⚠️ 重複點位忽略：${t}軌 [${pkt.shortLabel}]`, 'log-dup');
+      return;
+    }
+
+    st.lastSyncMode = isBatchSync ? '離線批次補傳' : '即時回傳';
+    st.scannedCodes.push(pkt.code);
+    st.scannedDetails.push({
+      code: pkt.code,
+      shortLabel: pkt.shortLabel,
+      tagUsed: pkt.rawTag,
+      tapTime: pkt.tapTimeStr,
+      syncedOffline: isBatchSync
+    });
+
+    historyRecords.push({
+      tapTimestamp: pkt.tapIso,
+      serverRecvTime: recvTimeStr,
+      syncMode: isBatchSync ? '離線補傳' : '即時傳送',
+      track: t + '軌',
+      device: pkt.deviceId,
+      code: pkt.code,
+      desc: pkt.desc,
+      rawTag: pkt.rawTag
+    });
+
+    const count = st.scannedCodes.length;
+    const pct = Math.min(100, Math.round((count / meta.targetCount) * 100));
+
+    if (count >= meta.targetCount && st.status !== 'done') {
+      st.status = 'done';
+      st.doneTime = pkt.tapTimeStr;
+      const prefix = isBatchSync ? '🟣 [補傳達標]' : '✅ 🎉';
+      appendLog(`[${recvTimeStr}] ${prefix} ${t}軌 巡檢達標 100% 完成！(實際完修靠卡：${pkt.tapTimeStr})`, isBatchSync ? 'log-sync' : 'log-ok');
+      playBeep(1046, 0.25);
+    } else {
+      const prefix = isBatchSync ? '🟣 [補傳寫入]' : '📡 [即時收到]';
+      appendLog(`[${recvTimeStr}] ${prefix} ${t}軌 [${pkt.shortLabel}] (靠卡時間 ${pkt.tapTimeStr}) -> ${pct}% (${count}/${meta.targetCount})`, isBatchSync ? 'log-sync' : 'log-ok');
+      if (!isBatchSync) playBeep(740, 0.1);
+    }
+  });
+
+  renderTracks();
+  renderPointButtons();
+}
+
+function togglePhoneNetwork(forceState = null) {
+  isPhoneOnline = (forceState !== null) ? forceState : !isPhoneOnline;
+  renderNetworkQueueUI();
+
+  const nowStr = new Date().toLocaleTimeString('zh-TW', { hour12: false });
+  if (!isPhoneOnline) {
+    appendLog(`[${nowStr}] 📴 手機進入車下訊號死角，啟動「本地離線佇列保留模式」`, 'log-err');
+  } else {
+    appendLog(`[${nowStr}] 🟢 手機偵測到 4G / Wi-Fi 訊號恢復！`, 'log-ok');
+    flushOfflineQueue();
+  }
+  renderPointButtons();
+}
+
+function flushOfflineQueue() {
+  if (!isPhoneOnline || offlineQueue.length === 0) return;
+  const batchToSend = [...offlineQueue];
+  offlineQueue = [];
+  saveOfflineQueueToDisk();
+  renderNetworkQueueUI();
+  deliverBatchToDispatchServer(batchToSend, true);
+}
+
+function renderNetworkQueueUI() {
+  const card = document.getElementById('netCard');
+  const txt = document.getElementById('netStatusText');
+  const btn = document.getElementById('btnNetToggle');
+  const countLabel = document.getElementById('queueCountLabel');
+  const itemsBox = document.getElementById('queueItemsBox');
+
+  if (isPhoneOnline) {
+    card.classList.remove('is-offline');
+    txt.innerHTML = '🟢 手機網路狀態：4G / Wi-Fi 連線正常';
+    btn.textContent = '模擬進入車下無訊號';
+  } else {
+    card.classList.add('is-offline');
+    txt.innerHTML = '🔴 手機網路狀態：車下無訊號（離線暫存中）';
+    btn.textContent = '模擬走出車下恢復訊號（一次發送）';
+  }
+
+  countLabel.textContent = `${offlineQueue.length} 筆待發送`;
+  if (offlineQueue.length === 0) {
+    itemsBox.innerHTML = `<span style="color:#64748b;">${isPhoneOnline ? '目前無暫存紀錄（靠卡即秒傳）' : '等待靠卡中，靠卡後將自動保留於手機內...'}</span>`;
+  } else {
+    itemsBox.innerHTML = offlineQueue.map((q, i) =>
+      `<span class="q-badge">#${i+1} ${q.track}軌-${q.shortLabel} (${q.tapTimeStr})</span>`
+    ).join('');
+  }
+}
+
+function renderTracks() {
+  const container = document.getElementById('tracksContainer');
+  container.innerHTML = '';
+
+  ['101', '102', '103', '104'].forEach(t => {
+    const meta = DEPOT_DATA.tracks[t];
+    const st = trackStates[t];
+    const count = st.scannedCodes.length;
+    const pct = Math.min(100, Math.round((count / meta.targetCount) * 100));
+
+    let statusText = '待機中';
+    let pillClass = 'pill-idle';
+    if (st.status === 'active') { statusText = '巡檢作業中'; pillClass = 'pill-active'; }
+    if (st.status === 'done')   { statusText = '巡檢完成 (100%)'; pillClass = 'pill-done'; }
+
+    const chipsHtml = st.scannedDetails.length === 0
+      ? `<span style="color:#64748b; font-size:0.82rem;">尚無靠卡紀錄（任靠 ${meta.targetCount} 個不重複點位即亮綠燈）</span>`
+      : st.scannedDetails.map((d, idx) =>
+          `<div class="tag-chip ${d.syncedOffline ? 'offline-synced' : ''}" title="${d.syncedOffline ? '由離線佇列批次補傳（顯示實際靠卡時間）' : '即時回傳'}">
+             #${idx+1} ${d.shortLabel} <code>${d.tapTime}${d.syncedOffline ? ' 補' : ''}</code>
+           </div>`
+        ).join('');
+
+    const card = document.createElement('div');
+    card.className = `track-card status-${st.status}`;
+    card.innerHTML = `
+      <div class="track-header">
+        <div>
+          <div class="track-name">${meta.name}</div>
+          <div class="track-sub">${meta.type} ｜ 現場總點位：${meta.totalPoints} 點 ｜ 達標門檻：${meta.targetCount} 點</div>
+        </div>
+        <div class="status-pill ${pillClass}">
+          <span class="dot"></span> ${statusText}
+        </div>
+      </div>
+
+      <div>
+        <div class="progress-row">
+          <div class="pct-num">${pct}%</div>
+          <div class="count-label">已靠不重複點位：${count} / ${meta.targetCount} 點</div>
+        </div>
+        <div class="progress-bar-bg">
+          <div class="progress-bar-fill" style="width:${pct}%"></div>
+        </div>
+      </div>
+
+      <div class="meta-box">
+        <div><span>執行公務機：</span><strong>${st.device}</strong></div>
+        <div><span>最新傳送模式：</span><strong>${st.lastSyncMode}</strong></div>
+        <div><span>首點靠卡時間：</span><strong>${st.startTime || '--:--:--'}</strong></div>
+        <div><span>完修靠卡時間：</span><strong>${st.doneTime || '--:--:--'}</strong></div>
+      </div>
+
+      <div class="tags-list">${chipsHtml}</div>
+
+      <div class="card-footer">
+        <button class="btn-secondary" onclick="resetTrack('${t}')">重置 ${t} 軌狀態</button>
+      </div>
+    `;
+    container.appendChild(card);
+  });
+}
+
+function renderPointButtons() {
+  const t = document.getElementById('simTrackSelect').value;
+  const byteOrder = document.getElementById('simByteOrder').value;
+  const box = document.getElementById('pointButtonsBox');
+  const st = trackStates[t];
+  box.innerHTML = '';
+
+  DEPOT_DATA.pointsByTrack[t].forEach(pt => {
+    const isScanned = st.scannedCodes.includes(pt.code);
+    const isQueued = offlineQueue.some(q => q.code === pt.code);
+    const displayTag = byteOrder === 'reversed' ? pt.revTagId : pt.tagId;
+    let stateCls = '';
+    let icon = '📍 ';
+    if (isScanned) { stateCls = ' scanned'; icon = '✅ '; }
+    else if (isQueued) { stateCls = ' queued'; icon = '⏳(待補傳) '; }
+
+    const btn = document.createElement('button');
+    btn.className = 'pt-btn' + stateCls;
+    btn.onclick = () => {
+      const dev = document.getElementById('simDevice').value;
+      const mode = document.getElementById('simByteOrder').value;
+      onPhoneTapCard(mode === 'reversed' ? pt.revTagId : pt.tagId, dev);
+    };
+    btn.innerHTML = `
+      <strong>${icon}${pt.shortLabel}</strong>
+      <span class="uid">${pt.code} | ${displayTag}</span>
+    `;
+    box.appendChild(btn);
+  });
+}
+
+function simulateAuto4() {
+  const t = document.getElementById('simTrackSelect').value;
+  const dev = document.getElementById('simDevice').value;
+  const mode = document.getElementById('simByteOrder').value;
+  if (isPhoneOnline) resetTrack(t, true);
+
+  const pool = [...DEPOT_DATA.pointsByTrack[t]];
+  const chosen = [];
+  while (chosen.length < 4 && pool.length > 0) {
+    const idx = Math.floor(Math.random() * pool.length);
+    chosen.push(pool.splice(idx, 1)[0]);
+  }
+
+  chosen.forEach((pt, i) => {
+    setTimeout(() => {
+      onPhoneTapCard(mode === 'reversed' ? pt.revTagId : pt.tagId, dev);
+    }, i * 500);
+  });
+}
+
+function simulateOfflineWalkthrough() {
+  const t = document.getElementById('simTrackSelect').value;
+  const dev = document.getElementById('simDevice').value;
+  const mode = document.getElementById('simByteOrder').value;
+  resetTrack(t, true);
+
+  togglePhoneNetwork(false);
+
+  const pool = [...DEPOT_DATA.pointsByTrack[t]];
+  const chosen = [];
+  while (chosen.length < 4 && pool.length > 0) {
+    const idx = Math.floor(Math.random() * pool.length);
+    chosen.push(pool.splice(idx, 1)[0]);
+  }
+
+  chosen.forEach((pt, i) => {
+    setTimeout(() => {
+      onPhoneTapCard(mode === 'reversed' ? pt.revTagId : pt.tagId, dev);
+    }, (i + 1) * 550);
+  });
+
+  setTimeout(() => {
+    togglePhoneNetwork(true);
+  }, 4 * 550 + 1400);
+}
+
+function resetTrack(t, silent = false) {
+  trackStates[t] = {
+    status: 'idle',
+    device: '-',
+    startTime: null,
+    doneTime: null,
+    lastSyncMode: '待機',
+    scannedCodes: [],
+    scannedDetails: []
+  };
+  if (!silent) {
+    const nowStr = new Date().toLocaleTimeString('zh-TW', { hour12: false });
+    appendLog(`[${nowStr}] 🔄 調度員已重置 ${t}軌 回到待機狀態`, 'log-dup');
+  }
+  renderTracks();
+  renderPointButtons();
+}
+
+function resetAllTracks() {
+  initStates();
+  offlineQueue = [];
+  saveOfflineQueueToDisk();
+  renderNetworkQueueUI();
+  renderTracks();
+  renderPointButtons();
+  appendLog(`[系統] 🔄 已將 101~104 軌與手機暫存佇列全數歸零`, 'log-dup');
+}
+
+function toggleTvMode() {
+  document.body.classList.toggle('tv-mode');
+}
+
+function exportCsv() {
+  if (historyRecords.length === 0) {
+    alert('目前尚無靠卡紀錄可匯出！請先點擊右側模擬靠卡。');
+    return;
+  }
+  const header = ['實際靠卡時間,伺服器接收時間,傳送模式,軌道,執行公務機,管制點代號,管制點描述,讀取卡號'];
+  const rows = historyRecords.map(r => `${r.tapTimestamp},${r.serverRecvTime},${r.syncMode},${r.track},${r.device},${r.code},${r.desc},${r.rawTag}`);
+  const csv = '\uFEFF' + header.concat(rows).join('\n');
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `新店機廠車下巡檢紀錄_${new Date().toISOString().slice(0,10)}.csv`;
+  a.click();
+}
+
+function appendLog(msg, cls) {
+  const box = document.getElementById('eventLog');
+  const div = document.createElement('div');
+  div.className = `log-entry ${cls || ''}`;
+  div.textContent = msg;
+  box.prepend(div);
+}
+
+setInterval(() => {
+  document.getElementById('clockDisplay').textContent = new Date().toLocaleString('zh-TW', { hour12: false });
+}, 1000);
+
+loadOfflineQueueFromDisk();
+initStates();
+renderNetworkQueueUI();
+renderTracks();
+renderPointButtons();
+document.getElementById('clockDisplay').textContent = new Date().toLocaleString('zh-TW', { hour12: false });
+
+const savedCloudUrl = localStorage.getItem(CLOUD_URL_KEY);
+if (savedCloudUrl) {
+  startCloudLiveStream(savedCloudUrl);
+} else {
+  appendLog('[系統就緒] 已載入新店機廠 101~104 軌共 117 筆管制點（已移除股別顯示）', 'log-ok');
+}
+</script>
+</body>
+</html>
